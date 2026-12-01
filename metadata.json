@@ -1,0 +1,6 @@
+{
+  "name": "RESQ-AI — Cuddalore Disaster Intelligence Command Centre",
+  "description": "Agentic AI-powered disaster intelligence, GPS-free georeferencing, and emergency response coordination system for Cuddalore District, Tamil Nadu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
