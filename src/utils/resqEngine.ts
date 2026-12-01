@@ -2,6 +2,8 @@ import { CUDDALORE_BOUNDS, CUDDALORE_HUBS } from "../data/cuddaloreSeed";
 import {
   AgentStepOutput,
   AgentWorkflowRun,
+  DetectionBox,
+  DetectionCategory,
   DisasterIncident,
   DisasterType,
   MapInfrastructureAsset,
@@ -13,6 +15,7 @@ import {
   VisionAnalysisRecord,
 } from "../types/resq";
 import { formatInr, formatIstDateTime } from "./localization";
+import { sanitizeCsvFormulaCell } from "./security";
 
 export interface CoordinateValidationResult {
   valid: boolean;
@@ -283,6 +286,69 @@ export function runDeterministicVisionAnalysis(
   };
 }
 
+export function hasWaterIngressNeed(
+  incident: Pick<DisasterIncident, "disasterType" | "roadAccessibility" | "floodDepthMeters">
+): boolean {
+  return (
+    incident.disasterType === "Coastal Inundation" ||
+    incident.disasterType === "Flood" ||
+    incident.disasterType === "Storm Surge" ||
+    incident.roadAccessibility === "Submerged" ||
+    (incident.floodDepthMeters !== null && incident.floodDepthMeters >= 0.5)
+  );
+}
+
+export function calculatePriorityScore(
+  incident: Pick<
+    DisasterIncident,
+    | "severity"
+    | "affectedPeopleEstimate"
+    | "disasterType"
+    | "roadAccessibility"
+    | "floodDepthMeters"
+    | "coastalInundationRisk"
+  >
+): number {
+  const hasWaterAccessNeed = hasWaterIngressNeed(incident);
+  const raw =
+    (incident.severity === "Critical"
+      ? 45
+      : incident.severity === "High"
+      ? 32
+      : incident.severity === "Moderate"
+      ? 20
+      : 10) +
+    Math.min(35, Math.round(incident.affectedPeopleEstimate / 6)) +
+    (hasWaterAccessNeed ? 12 : 0) +
+    (incident.coastalInundationRisk ? 8 : 0);
+  return Math.min(100, raw);
+}
+
+export function filterVisionAnalyses(
+  analyses: VisionAnalysisRecord[],
+  filters: {
+    categoryFilter?: DetectionCategory | "All";
+    severityFilter?: Severity | "All";
+  }
+): VisionAnalysisRecord[] {
+  const categoryFilter = filters.categoryFilter ?? "All";
+  const severityFilter = filters.severityFilter ?? "All";
+  return analyses.filter((rec) => {
+    if (severityFilter !== "All" && rec.severity !== severityFilter) return false;
+    if (categoryFilter !== "All" && !rec.detections.some((d) => d.category === categoryFilter)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function filterDetectionsByCategory(
+  detections: DetectionBox[],
+  categoryFilter: DetectionCategory | "All"
+): DetectionBox[] {
+  return detections.filter((d) => categoryFilter === "All" || d.category === categoryFilter);
+}
+
 export function executeFiveAgentWorkflow(
   incident: DisasterIncident,
   assets: MapInfrastructureAsset[],
@@ -294,12 +360,7 @@ export function executeFiveAgentWorkflow(
   const nearestBlockedRoad = findNearestAssets(incident.lat, incident.lng, assets, ["blocked_road"], 1)[0];
   const nearestTeam = findNearestAssets(incident.lat, incident.lng, assets, ["rescue_team"], 1)[0];
 
-  const hasWaterAccessNeed =
-    incident.disasterType === "Coastal Inundation" ||
-    incident.disasterType === "Flood" ||
-    incident.disasterType === "Storm Surge" ||
-    incident.roadAccessibility === "Submerged" ||
-    (incident.floodDepthMeters !== null && incident.floodDepthMeters >= 0.5);
+  const hasWaterAccessNeed = hasWaterIngressNeed(incident);
 
   const requiredTeams = incident.severity === "Critical" ? 2 : 1;
   const requiredBoats = hasWaterAccessNeed ? (incident.severity === "Critical" ? 3 : 1) : 0;
@@ -334,11 +395,7 @@ export function executeFiveAgentWorkflow(
       ? `Primary surface road submerged (${incident.floodDepthMeters ?? "unmeasured"} m); stage land vehicles at dry perimeter and ingress via boat.`
       : `Primary district approach appears passable with caution; verify culvert clearance en route.`;
 
-  const priorityScore =
-    (incident.severity === "Critical" ? 45 : incident.severity === "High" ? 32 : incident.severity === "Moderate" ? 20 : 10) +
-    Math.min(35, Math.round(incident.affectedPeopleEstimate / 6)) +
-    (hasWaterAccessNeed ? 12 : 0) +
-    (incident.coastalInundationRisk ? 8 : 0);
+  const priorityScore = calculatePriorityScore(incident);
 
   const step1: AgentStepOutput = {
     agentNumber: 1,
@@ -710,14 +767,6 @@ export function buildIncidentsCsv(incidents: DisasterIncident[]): string {
     "DataClassification",
   ];
 
-  const escapeCell = (val: string | number | null | undefined): string => {
-    const str = val === null || val === undefined ? "" : String(val);
-    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
   const rows = incidents.map((inc) =>
     [
       inc.id,
@@ -740,7 +789,7 @@ export function buildIncidentsCsv(incidents: DisasterIncident[]): string {
       formatIstDateTime(inc.timestampIso),
       inc.isDemoData ? "DEMO DATA" : "USER ENTRY",
     ]
-      .map(escapeCell)
+      .map(sanitizeCsvFormulaCell)
       .join(",")
   );
 

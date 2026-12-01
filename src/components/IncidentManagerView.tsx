@@ -9,6 +9,7 @@ import {
   VerificationStatus,
 } from "../types/resq";
 import { formatIstDateTime } from "../utils/localization";
+import { sanitizeTextInput } from "../utils/security";
 import { SeverityIndicator } from "./SeverityIndicator";
 
 interface IncidentManagerViewProps {
@@ -46,6 +47,7 @@ export function IncidentManagerView({
   const [formAffected, setFormAffected] = useState("40");
   const [formAction, setFormAction] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (focusedIncidentId) setSelectedId(focusedIncidentId);
@@ -99,25 +101,29 @@ export function IncidentManagerView({
 
   const handleSubmitForm = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim() || !formLocality.trim()) {
+    const safeTitle = sanitizeTextInput(formTitle, 140);
+    const safeLocality = sanitizeTextInput(formLocality, 120);
+    const safeAction = sanitizeTextInput(formAction, 300);
+    if (!safeTitle || !safeLocality) {
       setFormError("Please enter both an incident title and locality.");
       return;
     }
 
+    const boundedAffected = Math.min(250000, Math.max(0, Math.round(Number(formAffected) || 0)));
     const hub = CUDDALORE_HUBS.find((h) => h.name === formTaluk) ?? CUDDALORE_HUBS[0];
     const nowIso = new Date().toISOString();
 
     if (creating) {
       const created: DisasterIncident = {
         id: `inc-${Date.now()}`,
-        title: formTitle.trim(),
+        title: safeTitle,
         taluk: formTaluk,
-        locality: formLocality.trim(),
+        locality: safeLocality,
         lat: hub.lat,
         lng: hub.lng,
         disasterType: formType,
         severity: formSeverity,
-        affectedPeopleEstimate: Math.max(0, Number(formAffected) || 0),
+        affectedPeopleEstimate: boundedAffected,
         affectedAreaSqKm: 0.6,
         floodDepthMeters: null,
         roadAccessibility: "Unknown",
@@ -129,7 +135,7 @@ export function IncidentManagerView({
         locationConfidence: "Medium",
         timestampIso: nowIso,
         verificationStatus: "Unverified",
-        recommendedAction: formAction.trim() || "Verify on ground and run Five-Agent analysis.",
+        recommendedAction: safeAction || "Verify on ground and run Five-Agent analysis.",
         isDemoData: false,
         timeline: [
           {
@@ -144,16 +150,17 @@ export function IncidentManagerView({
       onSaveIncident(created);
       setSelectedId(created.id);
       setCreating(false);
+      setStatusMessage(`Created incident "${created.title}".`);
     } else if (editing && selectedIncident) {
       const updated: DisasterIncident = {
         ...selectedIncident,
-        title: formTitle.trim(),
-        locality: formLocality.trim(),
+        title: safeTitle,
+        locality: safeLocality,
         taluk: formTaluk,
         disasterType: formType,
         severity: formSeverity,
-        affectedPeopleEstimate: Math.max(0, Number(formAffected) || 0),
-        recommendedAction: formAction.trim(),
+        affectedPeopleEstimate: boundedAffected,
+        recommendedAction: safeAction,
         timeline: [
           ...(selectedIncident.timeline ?? []),
           {
@@ -161,12 +168,13 @@ export function IncidentManagerView({
             timestampIso: nowIso,
             actor: "Duty Officer",
             action: "Incident Details Updated",
-            detail: `Updated severity to ${formSeverity}, affected estimate ~${formAffected}.`,
+            detail: `Updated severity to ${formSeverity}, affected estimate ~${boundedAffected}.`,
           },
         ],
       };
       onUpdateIncident(updated);
       setEditing(false);
+      setStatusMessage(`Updated incident "${updated.title}".`);
     }
   };
 
@@ -209,30 +217,40 @@ export function IncidentManagerView({
           <button
             type="button"
             onClick={startCreate}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs"
+            className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             New Incident Record
           </button>
         </div>
 
+        {statusMessage && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-emerald-500/10 border border-emerald-400/35 rounded-lg px-3 py-2 text-xs text-emerald-200"
+          >
+            {statusMessage}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search incidents by title or locality..."
               aria-label="Search incidents"
-              className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100"
+              className="touch-target w-full pl-9 pr-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 placeholder:text-slate-400"
             />
           </div>
           <select
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value as Severity | "All")}
             aria-label="Filter by severity"
-            className="px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100"
+            className="touch-target px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100"
           >
             <option value="All">All Severities</option>
             <option value="Critical">Critical</option>
@@ -244,7 +262,7 @@ export function IncidentManagerView({
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as VerificationStatus | "All")}
             aria-label="Filter by verification status"
-            className="px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100"
+            className="touch-target px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100"
           >
             <option value="All">All Verification Statuses</option>
             <option value="Approved">Approved</option>
@@ -372,12 +390,16 @@ export function IncidentManagerView({
             />
           </div>
 
-          {formError && <p className="text-red-400">{formError}</p>}
+          {formError && (
+            <p role="alert" className="text-red-300 font-medium">
+              {formError}
+            </p>
+          )}
 
           <div className="flex items-center gap-2">
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold"
+              className="touch-target px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold"
             >
               {creating ? "Create Incident" : "Save Changes"}
             </button>
@@ -387,7 +409,7 @@ export function IncidentManagerView({
                 setCreating(false);
                 setEditing(false);
               }}
-              className="px-4 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-300"
+              className="touch-target px-4 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-200"
             >
               Cancel
             </button>
@@ -440,8 +462,8 @@ export function IncidentManagerView({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs">
                     <SeverityIndicator severity={selectedIncident.severity} lang={lang} />
-                    <span className="text-slate-400">{selectedIncident.disasterType}</span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-300">{selectedIncident.disasterType}</span>
+                    <span aria-hidden="true" className="text-slate-400">·</span>
                     <span className="text-emerald-300 font-medium">
                       {selectedIncident.verificationStatus}
                     </span>
@@ -449,7 +471,7 @@ export function IncidentManagerView({
                   <h2 className="font-display text-lg font-bold text-white">
                     {selectedIncident.title}
                   </h2>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-300">
                     {selectedIncident.locality}, {selectedIncident.taluk} ·{" "}
                     {selectedIncident.lat.toFixed(4)}°N, {selectedIncident.lng.toFixed(4)}°E
                   </p>
@@ -459,39 +481,39 @@ export function IncidentManagerView({
                   <button
                     type="button"
                     onClick={() => startEdit(selectedIncident)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-slate-100 hover:bg-[#163052]"
+                    className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-slate-100 hover:bg-[#163052]"
                   >
-                    <Edit3 className="h-3.5 w-3.5" />
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit
                   </button>
                   <button
                     type="button"
                     onClick={() => onLocateOnMap(selectedIncident.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-cyan-200 hover:bg-[#163052]"
+                    className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-cyan-200 hover:bg-[#163052]"
                   >
-                    <MapPin className="h-3.5 w-3.5" />
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     Map
                   </button>
                   <button
                     type="button"
                     onClick={() => onSendToAgents(selectedIncident.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400"
+                    className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400"
                   >
-                    <Bot className="h-3.5 w-3.5" />
+                    <Bot className="h-3.5 w-3.5" aria-hidden="true" />
                     Run 5-Agent AI
                   </button>
                 </div>
               </div>
 
               <div className="bg-[#07111F] border border-sky-400/10 rounded-lg p-3 text-xs space-y-1">
-                <p className="text-slate-400 font-medium">Recommended Response</p>
+                <p className="text-slate-300 font-medium">Recommended Response</p>
                 <p className="text-slate-200 leading-relaxed">{selectedIncident.recommendedAction}</p>
               </div>
 
               {/* Chronological Incident Timeline */}
               <div className="space-y-2.5 pt-1">
                 <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <Clock className="h-4 w-4 text-cyan-400" />
+                  <Clock className="h-4 w-4 text-cyan-400" aria-hidden="true" />
                   <span>Incident Chronological Timeline</span>
                 </div>
                 <div className="space-y-2">
@@ -500,9 +522,9 @@ export function IncidentManagerView({
                       key={ev.id}
                       className="bg-[#07111F] border border-sky-400/10 rounded-lg p-3 text-xs space-y-1"
                     >
-                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <div className="flex items-center justify-between text-[11px] text-slate-300">
                         <span className="inline-flex items-center gap-1 text-cyan-300 font-medium">
-                          <ShieldCheck className="h-3 w-3" />
+                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                           {ev.action}
                         </span>
                         <span className="font-mono tabular-nums">
@@ -510,7 +532,7 @@ export function IncidentManagerView({
                         </span>
                       </div>
                       <p className="text-slate-200">{ev.detail}</p>
-                      <p className="text-[11px] text-slate-500">Actor: {ev.actor}</p>
+                      <p className="text-[11px] text-slate-400">Actor: {ev.actor}</p>
                     </div>
                   ))}
                 </div>

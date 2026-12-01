@@ -1,17 +1,19 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
+  Clock,
   Crosshair,
   Layers,
   Minus,
   Plus,
+  Radar,
   RotateCcw,
   Search,
-  Sparkles,
   WifiOff,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SAR_OPTICAL_EXPLANATIONS } from "../data/cuddaloreConstants";
 import {
   CUDDALORE_BOUNDS,
   CUDDALORE_HUBS,
@@ -26,8 +28,9 @@ import {
   ModuleId,
   Severity,
 } from "../types/resq";
-import { formatAreaSqKm, formatIstDateTime, tDisaster } from "../utils/localization";
-import { SeverityIndicator, severityHexColor } from "./SeverityIndicator";
+import { formatAreaSqKm } from "../utils/localization";
+import { MapDetailInspector } from "./MapDetailInspector";
+import { severityHexColor } from "./SeverityIndicator";
 
 interface CuddaloreMapProps {
   incidents: DisasterIncident[];
@@ -70,6 +73,20 @@ const ASSET_META: Record<MapInfrastructureAsset["kind"], { label: string; color:
   coastal_zone: { label: "High-Risk Coastal Sector", color: "#F43F5E", short: "C" },
 };
 
+function scalePolygonCoords(
+  coords: [number, number][],
+  temporalPct: number
+): [number, number][] {
+  if (coords.length === 0) return coords;
+  const factor = 0.2 + (temporalPct / 100) * 0.95; // 0.2x pre-storm to 1.15x peak surge
+  const centerLat = coords.reduce((s, [lat]) => s + lat, 0) / coords.length;
+  const centerLng = coords.reduce((s, [, lng]) => s + lng, 0) / coords.length;
+  return coords.map(([lat, lng]) => [
+    centerLat + (lat - centerLat) * factor,
+    centerLng + (lng - centerLng) * factor,
+  ]);
+}
+
 export function CuddaloreMap({
   incidents,
   lang,
@@ -95,6 +112,8 @@ export function CuddaloreMap({
   const [selectedAsset, setSelectedAsset] = useState<MapInfrastructureAsset | null>(null);
   const [useOfflineSchematic, setUseOfflineSchematic] = useState<boolean>(isOffline);
   const [tileError, setTileError] = useState<boolean>(false);
+  const [sensorMode, setSensorMode] = useState<"optical" | "sar">("optical");
+  const [temporalPct, setTemporalPct] = useState<number>(75);
 
   useEffect(() => {
     setUseOfflineSchematic(isOffline);
@@ -107,7 +126,7 @@ export function CuddaloreMap({
         setSelectedIncident(found);
         setSelectedAsset(null);
         if (leafletMapRef.current && !useOfflineSchematic) {
-          leafletMapRef.current.setView([found.lat, found.lng], 13, { animate: true });
+          leafletMapRef.current.setView([found.lat, found.lng], 13, { animate: false });
         }
       }
     }
@@ -138,6 +157,13 @@ export function CuddaloreMap({
     );
   }, [searchQuery]);
 
+  const temporalPhaseLabel =
+    temporalPct < 25
+      ? "Before Event (Dry Baseline)"
+      : temporalPct < 65
+      ? "Monsoon Onset (Partial Inundation)"
+      : "After / Peak Storm Surge";
+
   // Initialize Leaflet map when online schematic is off
   useEffect(() => {
     if (useOfflineSchematic || !mapContainerRef.current) {
@@ -164,8 +190,13 @@ export function CuddaloreMap({
       maxZoom: 18,
     });
 
+    let tileErrors = 0;
     tileLayer.on("tileerror", () => {
+      tileErrors += 1;
       setTileError(true);
+      if (tileErrors >= 4) {
+        setUseOfflineSchematic(true);
+      }
     });
     tileLayer.on("tileload", () => {
       setTileError(false);
@@ -225,18 +256,19 @@ export function CuddaloreMap({
       hubMarker.addTo(group);
     }
 
-    // Flood Zones
+    // Flood Zones scaled by multi-temporal slider & SAR contrast
     if (layers.floodZones) {
       for (const fz of SEED_FLOOD_ZONES) {
-        const col = severityHexColor(fz.severity);
-        const poly = L.polygon(fz.coordinates, {
+        const col = sensorMode === "sar" ? "#22D3EE" : severityHexColor(fz.severity);
+        const scaled = scalePolygonCoords(fz.coordinates, temporalPct);
+        const poly = L.polygon(scaled, {
           color: col,
-          weight: 1.5,
+          weight: sensorMode === "sar" ? 2 : 1.5,
           fillColor: col,
-          fillOpacity: 0.22,
-          dashArray: "4 4",
+          fillOpacity: sensorMode === "sar" ? 0.34 : 0.14 + (temporalPct / 100) * 0.18,
+          dashArray: sensorMode === "sar" ? undefined : "4 4",
         });
-        poly.bindTooltip(`${fz.name} · ${formatAreaSqKm(fz.estimatedAreaSqKm)}`);
+        poly.bindTooltip(`${fz.name} · ${formatAreaSqKm(fz.estimatedAreaSqKm)} (${temporalPct}% surge)`);
         poly.addTo(group);
       }
     }
@@ -260,7 +292,12 @@ export function CuddaloreMap({
         iconAnchor: [12, 12],
       });
 
-      const marker = L.marker([asset.lat, asset.lng], { icon });
+      const marker = L.marker([asset.lat, asset.lng], {
+        icon,
+        keyboard: true,
+        title: `${meta.label}: ${asset.name}`,
+        alt: `${meta.label}: ${asset.name}`,
+      });
       marker.on("click", () => {
         setSelectedAsset(asset);
         setSelectedIncident(null);
@@ -279,7 +316,12 @@ export function CuddaloreMap({
           iconSize: [22, 22],
           iconAnchor: [11, 11],
         });
-        const marker = L.marker([inc.lat, inc.lng], { icon });
+        const marker = L.marker([inc.lat, inc.lng], {
+          icon,
+          keyboard: true,
+          title: `${inc.severity} incident: ${inc.locality}`,
+          alt: `${inc.severity} incident: ${inc.locality}`,
+        });
         marker.on("click", () => {
           setSelectedIncident(inc);
           setSelectedAsset(null);
@@ -296,9 +338,21 @@ export function CuddaloreMap({
         iconSize: [22, 22],
         iconAnchor: [11, 11],
       });
-      L.marker([pickedPoint.lat, pickedPoint.lng], { icon }).addTo(group);
+      L.marker([pickedPoint.lat, pickedPoint.lng], {
+        icon,
+        title: "Selected manual GPS-free coordinate",
+      }).addTo(group);
     }
-  }, [filteredHubs, filteredIncidents, layers, pickedPoint, selectedIncident, useOfflineSchematic]);
+  }, [
+    filteredHubs,
+    filteredIncidents,
+    layers,
+    pickedPoint,
+    selectedIncident,
+    sensorMode,
+    temporalPct,
+    useOfflineSchematic,
+  ]);
 
   const handleResetMap = () => {
     setSeverityFilter("All");
@@ -306,6 +360,8 @@ export function CuddaloreMap({
     setSearchQuery("");
     setLayers(DEFAULT_LAYERS);
     setPickedPoint(null);
+    setSensorMode("optical");
+    setTemporalPct(75);
     if (leafletMapRef.current) {
       leafletMapRef.current.setView([CUDDALORE_BOUNDS.centerLat, CUDDALORE_BOUNDS.centerLng], 10);
     }
@@ -337,14 +393,17 @@ export function CuddaloreMap({
   return (
     <div className="space-y-4">
       {/* Top Map Toolbar */}
-      <div className="bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-4 space-y-3">
+      <section
+        aria-label="Cuddalore Map Controls and Filters"
+        className="bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-4 space-y-3"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-xl font-bold text-white">
               Cuddalore District Geospatial Intelligence
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              DEMO DATA · Click any incident or [H]/[S]/[R] pin to inspect details, or toggle Manual Location Select to pick GPS-free coordinates.
+            <p className="text-xs text-slate-300 mt-0.5">
+              DEMO DATA · Click or press Enter on any incident or [H]/[S]/[R] pin to inspect details, or toggle Manual Location Select to pick GPS-free coordinates.
             </p>
           </div>
 
@@ -352,50 +411,106 @@ export function CuddaloreMap({
             <button
               type="button"
               onClick={() => setManualPickMode((prev) => !prev)}
+              aria-pressed={manualPickMode}
+              aria-label="Toggle manual GPS-free coordinate selection on map"
               title="Click directly on the Cuddalore map to set GPS-free coordinates"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
                 manualPickMode
                   ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
-                  : "bg-[#10223B] border-sky-400/20 text-slate-200 hover:border-cyan-400/50"
+                  : "bg-[#10223B] border-sky-400/20 text-slate-100 hover:border-cyan-400/50"
               }`}
             >
-              <Crosshair className="h-3.5 w-3.5" />
+              <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
               {manualPickMode ? "Click Map to Pick Point (Active)" : "Manual Location Select"}
             </button>
 
             <button
               type="button"
-              onClick={() => setUseOfflineSchematic((prev) => !prev)}
-              title="Switch between live OpenStreetMap tiles and offline Cuddalore vector schematic"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-sky-400/20 bg-[#10223B] text-slate-200 hover:border-cyan-400/40 transition-colors whitespace-nowrap"
+              onClick={() => setSensorMode((prev) => (prev === "optical" ? "sar" : "optical"))}
+              aria-pressed={sensorMode === "sar"}
+              aria-label="Toggle between Optical RGB and SAR floodwater radar layer"
+              className={`touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                sensorMode === "sar"
+                  ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
+                  : "bg-[#10223B] border-sky-400/20 text-slate-100 hover:border-cyan-400/50"
+              }`}
             >
-              <Layers className="h-3.5 w-3.5 text-cyan-400" />
+              <Radar className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+              {sensorMode === "sar" ? "Sensor: SAR Radar (Simulated)" : "Sensor: Optical RGB"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUseOfflineSchematic((prev) => !prev)}
+              aria-pressed={useOfflineSchematic}
+              aria-label="Switch between OpenStreetMap tiles and offline Cuddalore vector schematic"
+              title="Switch between live OpenStreetMap tiles and offline Cuddalore vector schematic"
+              className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-sky-400/20 bg-[#10223B] text-slate-100 hover:border-cyan-400/40 transition-colors whitespace-nowrap"
+            >
+              <Layers className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               {useOfflineSchematic ? "Switch to OSM Tile Map" : "Offline Schematic View"}
             </button>
 
             <button
               type="button"
               onClick={handleResetMap}
+              aria-label="Reset map zoom, search, sensor mode, timeline, and filters"
               title="Reset map zoom, search, and severity/type filters"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-sky-400/20 bg-[#10223B] text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+              className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-sky-400/20 bg-[#10223B] text-slate-200 hover:text-white transition-colors whitespace-nowrap"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Reset Map
             </button>
+          </div>
+        </div>
+
+        {/* One-line SAR vs Optical explanation + Multi-temporal Before/After Slider */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 bg-[#07111F] border border-sky-400/15 rounded-lg p-3 items-center">
+          <div className="lg:col-span-6 text-xs text-slate-200 flex items-start gap-2">
+            <Radar className="h-4 w-4 text-cyan-300 shrink-0 mt-0.5" aria-hidden="true" />
+            <p>
+              <span className="font-semibold text-cyan-300">
+                {sensorMode === "sar" ? "SAR Mode:" : "Optical Mode:"}
+              </span>{" "}
+              {SAR_OPTICAL_EXPLANATIONS[sensorMode]}
+            </p>
+          </div>
+
+          <div className="lg:col-span-6 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 text-xs text-slate-200 whitespace-nowrap">
+              <Clock className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              <label htmlFor="map-temporal-slider" className="font-medium">
+                Before / After (Simulated):
+              </label>
+            </div>
+            <input
+              id="map-temporal-slider"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={temporalPct}
+              onChange={(e) => setTemporalPct(Number(e.target.value))}
+              aria-label="Multi-temporal before and after flood inundation slider"
+              className="flex-1 accent-cyan-400 cursor-pointer"
+            />
+            <span className="font-mono text-[11px] text-cyan-300 tabular-nums whitespace-nowrap">
+              {temporalPct}% · {temporalPhaseLabel}
+            </span>
           </div>
         </div>
 
         {/* Filters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search Cuddalore locality or taluk..."
               aria-label="Search Cuddalore locality or taluk"
-              className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              className="touch-target w-full pl-9 pr-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400"
             />
           </div>
 
@@ -403,7 +518,7 @@ export function CuddaloreMap({
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value as Severity | "All")}
             aria-label="Filter incidents by severity"
-            className="px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
+            className="touch-target px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
           >
             <option value="All">All Severities</option>
             <option value="Critical">Critical</option>
@@ -416,7 +531,7 @@ export function CuddaloreMap({
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as DisasterType | "All")}
             aria-label="Filter incidents by disaster type"
-            className="px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
+            className="touch-target px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
           >
             <option value="All">All Disaster Types</option>
             <option value="Flood">Flood</option>
@@ -428,7 +543,7 @@ export function CuddaloreMap({
             <option value="Storm Surge">Storm Surge</option>
           </select>
 
-          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/15 text-xs text-slate-300">
+          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/15 text-xs text-slate-200">
             <span>Showing Markers</span>
             <span className="font-mono tabular-nums font-semibold text-cyan-300">
               {filteredIncidents.length} / {incidents.length}
@@ -437,7 +552,11 @@ export function CuddaloreMap({
         </div>
 
         {/* Layer Toggles */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-sky-400/10">
+        <div
+          role="group"
+          aria-label="Map overlay layer toggles"
+          className="flex flex-wrap items-center gap-2 pt-1 border-t border-sky-400/10"
+        >
           {(
             [
               ["incidents", "Incidents"],
@@ -453,43 +572,72 @@ export function CuddaloreMap({
             <button
               key={key}
               type="button"
+              aria-pressed={layers[key]}
+              aria-label={`Toggle ${label} map layer`}
               onClick={() => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+              className={`touch-target px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
                 layers[key]
                   ? "bg-cyan-500/15 border-cyan-400/40 text-cyan-200"
-                  : "bg-[#07111F] border-slate-700 text-slate-400 hover:text-slate-200"
+                  : "bg-[#07111F] border-slate-600 text-slate-300 hover:text-white"
               }`}
             >
               {label}
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
       {/* Main Map + Right Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         <div className="xl:col-span-8 relative bg-[#0C1A2E] border border-sky-400/15 rounded-xl overflow-hidden min-h-[460px] flex flex-col">
           {(isOffline || tileError || useOfflineSchematic) && (
-            <div className="bg-amber-500/10 border-b border-amber-500/25 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-amber-200">
+            <div
+              role="status"
+              aria-live="polite"
+              className="bg-amber-500/10 border-b border-amber-500/25 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200"
+            >
               <div className="flex items-center gap-2">
-                <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
                 <span>
-                  Offline / Schematic Fallback Active: Displaying local Cuddalore coordinate grid (OSM map tiles are not cached locally).
+                  {tileError && !useOfflineSchematic
+                    ? "OSM map tiles failed to load. You can switch to the offline coordinate schematic."
+                    : "Offline / Schematic Fallback Active: Displaying local Cuddalore coordinate grid (OSM map tiles are not cached locally)."}
                 </span>
               </div>
+              {tileError && !useOfflineSchematic && (
+                <button
+                  type="button"
+                  onClick={() => setUseOfflineSchematic(true)}
+                  className="px-2.5 py-1 rounded bg-amber-400/20 border border-amber-400/40 text-amber-100 font-semibold hover:bg-amber-400/30"
+                >
+                  Use Offline Schematic
+                </button>
+              )}
             </div>
           )}
 
-          <div className="relative flex-1 min-h-[420px]">
+          <div
+            className={`relative flex-1 min-h-[420px] ${
+              sensorMode === "sar" ? "ring-1 ring-inset ring-cyan-400/30" : ""
+            }`}
+          >
             {!useOfflineSchematic ? (
-              <div ref={mapContainerRef} className="w-full h-full min-h-[420px] z-0" />
+              <div
+                ref={mapContainerRef}
+                aria-label="Interactive Cuddalore District Leaflet map"
+                className={`w-full h-full min-h-[420px] z-0 ${
+                  sensorMode === "sar" ? "grayscale contrast-125" : ""
+                }`}
+              />
             ) : (
               <svg
                 viewBox="0 0 800 520"
                 onClick={handleSvgSchematicClick}
-                className={`w-full h-full min-h-[420px] bg-[#060E1B] ${manualPickMode ? "cursor-crosshair" : ""}`}
+                className={`w-full h-full min-h-[420px] ${
+                  sensorMode === "sar" ? "bg-[#030A14]" : "bg-[#060E1B]"
+                } ${manualPickMode ? "cursor-crosshair" : ""}`}
                 role="img"
-                aria-label="Cuddalore District Offline Coordinate Schematic"
+                aria-label={`Cuddalore District Offline Coordinate Schematic in ${sensorMode.toUpperCase()} mode showing ${filteredIncidents.length} incidents at ${temporalPct}% simulated flood progression`}
               >
                 {/* Lat/Lng Grid */}
                 {[100, 200, 300, 400].map((y) => (
@@ -502,7 +650,7 @@ export function CuddaloreMap({
                 {/* Illustrative Bay of Bengal Shoreline */}
                 <path
                   d="M 730 15 Q 710 150 695 270 T 675 510 L 800 510 L 800 15 Z"
-                  fill="rgba(14, 116, 144, 0.18)"
+                  fill={sensorMode === "sar" ? "rgba(34, 211, 238, 0.28)" : "rgba(14, 116, 144, 0.18)"}
                   stroke="rgba(34, 211, 238, 0.35)"
                   strokeWidth="1.5"
                 />
@@ -513,20 +661,21 @@ export function CuddaloreMap({
                 {/* Flood Zones */}
                 {layers.floodZones &&
                   SEED_FLOOD_ZONES.map((fz) => {
-                    const pts = fz.coordinates
+                    const scaled = scalePolygonCoords(fz.coordinates, temporalPct);
+                    const pts = scaled
                       .map(([lat, lng]) => {
                         const p = projectToSvg(lat, lng);
                         return `${p.x},${p.y}`;
                       })
                       .join(" ");
-                    const col = severityHexColor(fz.severity);
+                    const col = sensorMode === "sar" ? "#22D3EE" : severityHexColor(fz.severity);
                     return (
                       <polygon
                         key={fz.id}
                         points={pts}
-                        fill={`${col}33`}
+                        fill={`${col}${sensorMode === "sar" ? "4D" : "33"}`}
                         stroke={col}
-                        strokeDasharray="4 4"
+                        strokeDasharray={sensorMode === "sar" ? undefined : "4 4"}
                         strokeWidth="1.5"
                       />
                     );
@@ -545,7 +694,7 @@ export function CuddaloreMap({
                   );
                 })}
 
-                {/* Infrastructure */}
+                {/* Infrastructure (keyboard navigable) */}
                 {SEED_INFRASTRUCTURE.map((asset) => {
                   const show =
                     (asset.kind === "hospital" && layers.hospitals) ||
@@ -560,12 +709,22 @@ export function CuddaloreMap({
                   return (
                     <g
                       key={asset.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Inspect ${meta.label}: ${asset.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedAsset(asset);
                         setSelectedIncident(null);
                       }}
-                      className="cursor-pointer"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedAsset(asset);
+                          setSelectedIncident(null);
+                        }
+                      }}
+                      className="cursor-pointer focus:outline-none"
                     >
                       <rect
                         x={p.x - 9}
@@ -591,7 +750,7 @@ export function CuddaloreMap({
                   );
                 })}
 
-                {/* Incidents */}
+                {/* Incidents (keyboard navigable) */}
                 {layers.incidents &&
                   filteredIncidents.map((inc) => {
                     const p = projectToSvg(inc.lat, inc.lng);
@@ -599,12 +758,22 @@ export function CuddaloreMap({
                     return (
                       <g
                         key={inc.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Inspect ${inc.severity} incident at ${inc.locality}: ${inc.title}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedIncident(inc);
                           setSelectedAsset(null);
                         }}
-                        className="cursor-pointer"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedIncident(inc);
+                            setSelectedAsset(null);
+                          }
+                        }}
+                        className="cursor-pointer focus:outline-none"
                       >
                         <circle cx={p.x} cy={p.y} r="13" fill={`${col}33`} />
                         <circle cx={p.x} cy={p.y} r="7" fill={col} stroke="#FFFFFF" strokeWidth="2" />
@@ -627,27 +796,31 @@ export function CuddaloreMap({
                   type="button"
                   onClick={() => leafletMapRef.current?.zoomIn()}
                   aria-label="Zoom in map"
-                  className="p-2 rounded-lg bg-[#0C1A2E]/95 border border-sky-400/25 text-slate-200 hover:text-white shadow-lg"
+                  className="touch-target p-2 rounded-lg bg-[#0C1A2E]/95 border border-sky-400/25 text-slate-100 hover:text-white shadow-lg"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => leafletMapRef.current?.zoomOut()}
                   aria-label="Zoom out map"
-                  className="p-2 rounded-lg bg-[#0C1A2E]/95 border border-sky-400/25 text-slate-200 hover:text-white shadow-lg"
+                  className="touch-target p-2 rounded-lg bg-[#0C1A2E]/95 border border-sky-400/25 text-slate-100 hover:text-white shadow-lg"
                 >
-                  <Minus className="h-4 w-4" />
+                  <Minus className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             )}
 
             {/* Manual Pick Banner */}
             {pickedPoint && (
-              <div className="absolute bottom-3 left-3 z-[400] bg-[#0C1A2E]/95 border border-cyan-400/40 rounded-lg px-3.5 py-2.5 flex items-center gap-3 shadow-xl">
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute bottom-3 left-3 z-[400] bg-[#0C1A2E]/95 border border-cyan-400/40 rounded-lg px-3.5 py-2.5 flex items-center gap-3 shadow-xl"
+              >
                 <div className="text-xs">
                   <p className="text-cyan-300 font-semibold">Manual GPS-Free Point Selected</p>
-                  <p className="font-mono tabular-nums text-slate-200">
+                  <p className="font-mono tabular-nums text-slate-100">
                     {pickedPoint.lat.toFixed(5)}° N, {pickedPoint.lng.toFixed(5)}° E
                   </p>
                 </div>
@@ -655,7 +828,7 @@ export function CuddaloreMap({
                   <button
                     type="button"
                     onClick={() => onManualCoordinatePick(pickedPoint.lat, pickedPoint.lng)}
-                    className="px-2.5 py-1.5 rounded-md bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400 transition-colors"
+                    className="touch-target px-2.5 py-1.5 rounded-md bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400 transition-colors"
                   >
                     Use in Georef
                   </button>
@@ -664,154 +837,53 @@ export function CuddaloreMap({
                   type="button"
                   onClick={() => setPickedPoint(null)}
                   aria-label="Clear selected point"
-                  className="text-slate-400 hover:text-white"
+                  className="touch-target p-1 text-slate-300 hover:text-white"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             )}
           </div>
 
-          {/* Legend */}
-          <div className="px-4 py-2.5 border-t border-sky-400/15 bg-[#091526] flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
-            <span className="font-semibold text-slate-200">Legend:</span>
+          {/* Accessible Legend (Colour + Symbol/Text) */}
+          <div className="px-4 py-2.5 border-t border-sky-400/15 bg-[#091526] flex flex-wrap items-center gap-4 text-[11px] text-slate-200">
+            <span className="font-semibold text-white">Legend:</span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Critical
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-orange-500" /> High
+              <span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" /> [C] Critical
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Moderate
+              <span className="h-2.5 w-2.5 rounded-full bg-orange-500" aria-hidden="true" /> [Hi] High
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Low
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" aria-hidden="true" /> [M] Moderate
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" /> [L] Low
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono">
-              <span className="text-sky-400 font-bold">[H]</span> Hospital
+              <span className="text-sky-300 font-bold">[H]</span> Hospital
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono">
-              <span className="text-emerald-400 font-bold">[S]</span> Shelter
+              <span className="text-emerald-300 font-bold">[S]</span> Shelter
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono">
-              <span className="text-cyan-400 font-bold">[R]</span> Rescue Team
+              <span className="text-cyan-300 font-bold">[R]</span> Rescue Team
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono">
-              <span className="text-orange-400 font-bold">[!]</span> Blocked Road
+              <span className="text-orange-300 font-bold">[!]</span> Blocked Road
             </span>
           </div>
         </div>
 
-        {/* Right Detail Panel */}
-        <div className="xl:col-span-4 bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-4 flex flex-col justify-between space-y-4">
-          {selectedIncident ? (
-            <>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <SeverityIndicator severity={selectedIncident.severity} lang={lang} />
-                  <span className="font-mono text-xs text-slate-400 tabular-nums">
-                    {selectedIncident.id.toUpperCase()} · {selectedIncident.isDemoData ? "DEMO DATA" : "USER ENTRY"}
-                  </span>
-                </div>
-
-                <div>
-                  <h2 className="font-display text-lg font-semibold text-white leading-snug">
-                    {selectedIncident.title}
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {selectedIncident.locality} · {selectedIncident.taluk} Taluk ·{" "}
-                    {tDisaster(selectedIncident.disasterType, lang)}
-                  </p>
-                </div>
-
-                {selectedIncident.imageUrl && (
-                  <div className="rounded-lg overflow-hidden border border-sky-400/15 aspect-video bg-[#07111F]">
-                    <img
-                      src={selectedIncident.imageUrl}
-                      alt={selectedIncident.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
-
-                <dl className="grid grid-cols-2 gap-2.5 text-xs pt-1">
-                  <div className="bg-[#07111F] rounded-lg p-2.5 border border-sky-400/10">
-                    <dt className="text-slate-400">Coordinates (GPS-Free)</dt>
-                    <dd className="font-mono tabular-nums text-slate-100 mt-0.5">
-                      {selectedIncident.lat.toFixed(4)}°N, {selectedIncident.lng.toFixed(4)}°E
-                    </dd>
-                  </div>
-                  <div className="bg-[#07111F] rounded-lg p-2.5 border border-sky-400/10">
-                    <dt className="text-slate-400">Assessment Status</dt>
-                    <dd className="text-slate-100 font-medium mt-0.5">{selectedIncident.verificationStatus}</dd>
-                  </div>
-                  <div className="bg-[#07111F] rounded-lg p-2.5 border border-sky-400/10">
-                    <dt className="text-slate-400">Est. Affected</dt>
-                    <dd className="font-mono tabular-nums text-slate-100 mt-0.5">
-                      ~{selectedIncident.affectedPeopleEstimate} people
-                    </dd>
-                  </div>
-                  <div className="bg-[#07111F] rounded-lg p-2.5 border border-sky-400/10">
-                    <dt className="text-slate-400">Road Access</dt>
-                    <dd className="text-slate-100 font-medium mt-0.5">{selectedIncident.roadAccessibility}</dd>
-                  </div>
-                </dl>
-
-                <div className="bg-[#07111F] rounded-lg p-3 border border-sky-400/10 space-y-1 text-xs">
-                  <p className="text-slate-400 font-medium">Recommended Action</p>
-                  <p className="text-slate-200 leading-relaxed">{selectedIncident.recommendedAction}</p>
-                  <p className="text-slate-500 pt-1">
-                    Source: {selectedIncident.georefSource} · {selectedIncident.groundControlRef} ·{" "}
-                    {formatIstDateTime(selectedIncident.timestampIso)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-sky-400/15">
-                <button
-                  type="button"
-                  onClick={() => onSendToAgents(selectedIncident.id)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Run 5-Agent AI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateModule("missions")}
-                  className="inline-flex items-center justify-center px-3 py-2.5 rounded-lg bg-[#10223B] hover:bg-[#163052] border border-sky-400/25 text-slate-100 font-medium text-xs transition-colors"
-                >
-                  Mission Planner
-                </button>
-              </div>
-            </>
-          ) : selectedAsset ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-cyan-300">
-                  {ASSET_META[selectedAsset.kind].label}
-                </span>
-                <span className="text-xs text-amber-300 font-mono">DEMO PIN</span>
-              </div>
-              <h2 className="font-display text-lg font-semibold text-white">{selectedAsset.name}</h2>
-              <p className="text-xs text-slate-300">{selectedAsset.capacityOrStatus}</p>
-              <div className="bg-[#07111F] rounded-lg p-3 border border-sky-400/10 text-xs space-y-1">
-                <p className="text-slate-400">Taluk: {selectedAsset.taluk}</p>
-                <p className="font-mono tabular-nums text-slate-200">
-                  {selectedAsset.lat.toFixed(4)}° N, {selectedAsset.lng.toFixed(4)}° E
-                </p>
-                <p className="text-slate-500 pt-1">
-                  Note: Illustrative demo pin only. Verify official district directory before operational dispatch.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="text-xs text-slate-400 py-12 text-center">
-              Click any marker on the Cuddalore map to inspect incident intelligence or infrastructure details.
-            </div>
-          )}
-        </div>
+        {/* Extracted Inspector Component */}
+        <MapDetailInspector
+          selectedIncident={selectedIncident}
+          selectedAsset={selectedAsset}
+          assetMeta={ASSET_META}
+          lang={lang}
+          onSendToAgents={onSendToAgents}
+          onNavigateModule={onNavigateModule}
+        />
       </div>
     </div>
   );

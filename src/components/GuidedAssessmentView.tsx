@@ -40,6 +40,7 @@ import {
   runDeterministicVisionAnalysis,
   validateCuddaloreCoordinates,
 } from "../utils/resqEngine";
+import { sanitizeTextInput, validateImageUpload } from "../utils/security";
 import { SeverityIndicator } from "./SeverityIndicator";
 
 interface GuidedAssessmentViewProps {
@@ -102,6 +103,7 @@ export function GuidedAssessmentView({
   const [draftIncident, setDraftIncident] = useState<DisasterIncident | null>(null);
   const [agentRun, setAgentRun] = useState<AgentWorkflowRun | null>(null);
   const [finished, setFinished] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const parsedLat = Number(latInput);
   const parsedLng = Number(lngInput);
@@ -110,18 +112,20 @@ export function GuidedAssessmentView({
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const isVideo = file.type.startsWith("video/");
-    setMediaName(file.name);
-    setMediaType(isVideo ? "video" : "image");
-    if (isVideo) {
-      setMediaUrl(URL.createObjectURL(file));
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") setMediaUrl(reader.result);
-      };
-      reader.readAsDataURL(file);
+    const check = validateImageUpload(file);
+    if (!check.ok) {
+      setUploadError(check.error ?? "Invalid image file.");
+      e.target.value = "";
+      return;
     }
+    setUploadError(null);
+    setMediaName(file.name);
+    setMediaType("image");
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setMediaUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSvgMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -150,14 +154,33 @@ export function GuidedAssessmentView({
     return { x: Math.max(16, Math.min(584, x)), y: Math.max(16, Math.min(324, y)) };
   };
 
+  const handleSvgMapKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    const delta = 0.015;
+    let nextLat = Number.isFinite(parsedLat) ? parsedLat : 11.7435;
+    let nextLng = Number.isFinite(parsedLng) ? parsedLng : 79.7862;
+    if (e.key === "ArrowUp") nextLat += delta;
+    else if (e.key === "ArrowDown") nextLat -= delta;
+    else if (e.key === "ArrowRight") nextLng += delta;
+    else if (e.key === "ArrowLeft") nextLng -= delta;
+    else return;
+    e.preventDefault();
+    nextLat = Math.max(CUDDALORE_BOUNDS.minLat, Math.min(CUDDALORE_BOUNDS.maxLat, nextLat));
+    nextLng = Math.max(CUDDALORE_BOUNDS.minLng, Math.min(CUDDALORE_BOUNDS.maxLng, nextLng));
+    setLatInput(nextLat.toFixed(5));
+    setLngInput(nextLng.toFixed(5));
+  };
+
   const handleRunStep4Assessment = () => {
+    const safeLocality = sanitizeTextInput(locality, 120) || "Cuddalore Sector";
+    const safeNotes = sanitizeTextInput(notes, 300);
+    const boundedAffected = Math.min(50000, Math.max(0, Math.round(affectedEst)));
     const taluk = inferNearestTaluk(parsedLat, parsedLng);
     const vis = runDeterministicVisionAnalysis(
       `${disasterType}_${mediaName}`,
       mediaType,
       mediaUrl,
-      `${locality}, ${taluk}`,
-      notes
+      `${safeLocality}, ${taluk}`,
+      safeNotes
     );
     vis.disasterType = disasterType;
     setVisionRecord(vis);
@@ -166,19 +189,19 @@ export function GuidedAssessmentView({
     const nowIso = new Date().toISOString();
     const inc: DisasterIncident = {
       id: `inc-${Date.now()}`,
-      title: `${disasterType} — ${locality}`,
+      title: `${disasterType} — ${safeLocality}`,
       taluk,
-      locality,
+      locality: safeLocality,
       lat: parsedLat,
       lng: parsedLng,
       disasterType,
       severity: vis.severity,
-      affectedPeopleEstimate: affectedEst,
+      affectedPeopleEstimate: boundedAffected,
       affectedAreaSqKm: vis.severity === "Critical" ? 1.6 : 0.75,
       floodDepthMeters: disasterType.includes("Flood") || disasterType.includes("Coastal") ? 0.8 : null,
       roadAccessibility: vis.severity === "Critical" ? "Submerged" : "Partially Blocked",
       buildingDamageLevel: disasterType === "Cyclone" ? "Severe" : "Moderate",
-      infrastructureImpact: notes || vis.observations[1] || "Assessed via guided workflow.",
+      infrastructureImpact: safeNotes || vis.observations[1] || "Assessed via guided workflow.",
       coastalInundationRisk: disasterType === "Coastal Inundation" || disasterType === "Storm Surge",
       georefSource: "Manual Map Selection",
       groundControlRef: landmarkCode,
@@ -189,7 +212,7 @@ export function GuidedAssessmentView({
       visionAnalysisId: vis.id,
       recommendedAction: vis.recommendedResponse,
       isDemoData: false,
-      notes,
+      notes: safeNotes,
       timeline: [
         {
           id: `tl-${Date.now()}-1`,
@@ -301,7 +324,7 @@ export function GuidedAssessmentView({
         </div>
 
         {/* Step Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5" role="group" aria-label="Assessment workflow progress">
           {STEPS.map((label, idx) => {
             const num = idx + 1;
             const active = step === num;
@@ -310,14 +333,15 @@ export function GuidedAssessmentView({
               <button
                 key={label}
                 type="button"
+                aria-current={active ? "step" : undefined}
                 disabled={num > step && !finished}
                 onClick={() => num <= step && setStep(num)}
-                className={`px-2 py-2 rounded-lg text-[11px] font-medium border text-left transition-colors ${
+                className={`touch-target px-2 py-2 rounded-lg text-[11px] font-medium border text-left transition-colors ${
                   active
                     ? "bg-cyan-500/20 border-cyan-400 text-cyan-100"
                     : done
                     ? "bg-emerald-500/10 border-emerald-400/35 text-emerald-200"
-                    : "bg-[#07111F] border-slate-800 text-slate-500"
+                    : "bg-[#07111F] border-slate-800 text-slate-400"
                 }`}
               >
                 {label}
@@ -418,19 +442,24 @@ export function GuidedAssessmentView({
                     htmlFor="guided-media-upload"
                     className="flex flex-col items-center justify-center gap-2 p-5 rounded-xl border border-dashed border-cyan-400/40 bg-[#07111F] hover:bg-[#0D1E36] cursor-pointer text-center"
                   >
-                    <Upload className="h-6 w-6 text-cyan-300" />
+                    <Upload className="h-6 w-6 text-cyan-300" aria-hidden="true" />
                     <span className="font-medium text-cyan-200">
-                      Click to upload photograph or video
+                      Click to upload disaster image (JPG, PNG, WebP, GIF · max 8 MB)
                     </span>
-                    <span className="text-slate-400">Current: {mediaName}</span>
+                    <span className="text-slate-300">Current: {mediaName}</span>
                     <input
                       id="guided-media-upload"
                       type="file"
-                      accept="image/*,video/*"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
                       onChange={handleFileUpload}
                       className="sr-only"
                     />
                   </label>
+                  {uploadError && (
+                    <p role="alert" className="text-xs text-red-300 font-medium">
+                      {uploadError}
+                    </p>
+                  )}
 
                   <div className="space-y-1.5">
                     <p className="font-medium text-slate-300">Or select an illustrative Cuddalore sample:</p>
@@ -507,13 +536,15 @@ export function GuidedAssessmentView({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-7">
+                <div className="lg:col-span-7 space-y-1.5">
                   <svg
                     viewBox="0 0 600 340"
+                    tabIndex={0}
                     onClick={handleSvgMapClick}
-                    className="w-full h-64 rounded-xl bg-[#060E1B] border border-sky-400/20 cursor-crosshair"
+                    onKeyDown={handleSvgMapKeyDown}
+                    className="w-full h-64 rounded-xl bg-[#060E1B] border border-sky-400/20 cursor-crosshair focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                     role="img"
-                    aria-label="Cuddalore District manual location picker"
+                    aria-label="Cuddalore District manual location picker. Click or use arrow keys to adjust pin."
                   >
                     <path
                       d="M 540 10 Q 520 120 500 230 T 490 330 L 600 330 L 600 10 Z"
@@ -541,6 +572,9 @@ export function GuidedAssessmentView({
                       );
                     })()}
                   </svg>
+                  <p className="text-[11px] text-slate-300">
+                    Tip: Focus the map and use Arrow keys to nudge the pin without a mouse.
+                  </p>
                 </div>
 
                 <div className="lg:col-span-5 space-y-3 text-xs">
@@ -808,9 +842,9 @@ export function GuidedAssessmentView({
               type="button"
               disabled={step === 1}
               onClick={() => setStep((s) => Math.max(1, s - 1))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-200 disabled:opacity-40"
+              className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-xs text-slate-200 disabled:opacity-40"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Back
             </button>
 
@@ -819,10 +853,10 @@ export function GuidedAssessmentView({
                 type="button"
                 disabled={(step === 3 && !coordCheck.valid) || (step === 5 && !agentRun)}
                 onClick={() => setStep((s) => Math.min(7, s + 1))}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-slate-950 font-semibold text-xs"
+                className="touch-target inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-slate-950 font-semibold text-xs"
               >
                 Continue
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>

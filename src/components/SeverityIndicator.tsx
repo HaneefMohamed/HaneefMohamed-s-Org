@@ -11,33 +11,33 @@ interface SeverityIndicatorProps {
 export function SeverityIndicator({ severity, lang, compact = false }: SeverityIndicatorProps) {
   const styles: Record<Severity, { text: string; icon: typeof AlertOctagon; border: string; bg: string }> = {
     Critical: {
-      text: "text-red-400",
-      border: "border-red-500/35",
-      bg: "bg-red-500/10",
+      text: "text-red-300",
+      border: "border-red-500/45",
+      bg: "bg-red-500/15",
       icon: AlertOctagon,
     },
     High: {
-      text: "text-orange-400",
-      border: "border-orange-500/35",
-      bg: "bg-orange-500/10",
+      text: "text-orange-300",
+      border: "border-orange-500/45",
+      bg: "bg-orange-500/15",
       icon: AlertTriangle,
     },
     Moderate: {
-      text: "text-amber-300",
-      border: "border-amber-500/35",
-      bg: "bg-amber-500/10",
+      text: "text-amber-200",
+      border: "border-amber-500/45",
+      bg: "bg-amber-500/15",
       icon: Info,
     },
     Low: {
-      text: "text-emerald-400",
-      border: "border-emerald-500/35",
-      bg: "bg-emerald-500/10",
+      text: "text-emerald-300",
+      border: "border-emerald-500/45",
+      bg: "bg-emerald-500/15",
       icon: CheckCircle2,
     },
     Unknown: {
-      text: "text-slate-400",
-      border: "border-slate-500/35",
-      bg: "bg-slate-500/10",
+      text: "text-slate-300",
+      border: "border-slate-500/45",
+      bg: "bg-slate-500/15",
       icon: HelpCircle,
     },
   };

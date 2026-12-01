@@ -101,36 +101,36 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-40 bg-[#081323]/95 backdrop-blur-md border-b border-sky-400/15">
-      <div className="h-16 px-3 sm:px-5 flex items-center justify-between gap-3">
+      <div className="h-16 px-2 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Left: Brand & Jurisdiction */}
-        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
             onClick={onOpenMobileNav}
             aria-label="Open navigation menu"
-            className="lg:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="touch-target lg:hidden inline-flex items-center justify-center p-2 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={() => onNavigateModule("dashboard")}
-            className="flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-lg pr-1"
+            className="flex items-center gap-1.5 sm:gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-lg pr-0.5 sm:pr-1"
           >
-            <div className="h-9 w-9 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
-              <Radio className="h-5 w-5 text-cyan-300" aria-hidden="true" />
+            <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
+              <Radio className="h-4 w-4 sm:h-5 sm:w-5 text-cyan-300" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-display font-bold text-base sm:text-lg tracking-tight text-white whitespace-nowrap">
+                <span className="font-display font-bold text-sm sm:text-lg tracking-tight text-white whitespace-nowrap">
                   RESQ-AI
                 </span>
                 <span className="hidden sm:inline text-xs font-medium text-amber-300 whitespace-nowrap">
                   · {t("demoBadge", lang)}
                 </span>
               </div>
-              <p className="hidden xl:block text-[11px] text-slate-400 truncate">
+              <p className="hidden xl:block text-[11px] text-slate-300 truncate">
                 {t("appSubtitle", lang)}
               </p>
             </div>
@@ -140,7 +140,7 @@ export function TopBar({
         {/* Center-Left: Global Search (Desktop & Tablet) */}
         <div ref={searchRef} className="hidden md:block relative flex-1 max-w-md mx-2">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
@@ -163,7 +163,7 @@ export function TopBar({
                 aria-label="Clear global search"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -198,23 +198,25 @@ export function TopBar({
 
         {/* Center-Right: IST Clock & Connectivity */}
         <div className="hidden 2xl:flex items-center gap-4 text-xs text-slate-300 shrink-0">
+          <span aria-hidden="true" className="text-slate-400">|</span>
+
           <div className="flex items-center gap-1.5 font-mono tabular-nums">
-            <span className="text-slate-400">IST</span>
+            <span className="text-slate-300">IST</span>
             <span className="text-slate-100 font-medium">{formatIstDate(now)}</span>
-            <span aria-hidden="true" className="text-slate-500">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-cyan-300 font-semibold">{formatIstTime(now, true)}</span>
           </div>
 
-          <span aria-hidden="true" className="text-slate-600">|</span>
+          <span aria-hidden="true" className="text-slate-400">|</span>
 
           <div className="flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            <span className="text-slate-300">
+            <span className="text-slate-200">
               {aiConfigured && !isOffline ? "AI Vision Ready" : "Rule-Based Demo"}
             </span>
           </div>
 
-          <span aria-hidden="true" className="text-slate-600">|</span>
+          <span aria-hidden="true" className="text-slate-400">|</span>
 
           <div className="flex items-center gap-1.5">
             {isOffline ? (
@@ -232,24 +234,25 @@ export function TopBar({
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2 shrink-0 relative">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0 relative">
           <button
             type="button"
             onClick={() => setMobileSearchOpen((p) => !p)}
             aria-label="Toggle search bar"
-            className="md:hidden p-2 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-slate-200"
+            aria-expanded={mobileSearchOpen}
+            className="touch-target md:hidden inline-flex items-center justify-center p-2 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-slate-200"
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-4 w-4" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={onToggleLanguage}
             aria-label={lang === "en" ? "Switch language to Tamil" : "Switch language to English"}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="touch-target inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-[11px] sm:text-xs font-medium text-slate-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
-            <Languages className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            <span>{lang === "en" ? "தமிழ்" : "English"}</span>
+            <Languages className="hidden sm:inline h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            <span>{lang === "en" ? "தமிழ்" : "EN"}</span>
           </button>
 
           {/* Notifications / Emergency Alert Centre Popover */}
@@ -262,9 +265,9 @@ export function TopBar({
               }}
               aria-label={`Notifications (${unreadCount} unread)`}
               aria-expanded={notifOpen}
-              className="relative p-2 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="touch-target relative inline-flex items-center justify-center p-2 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4" aria-hidden="true" />
               {unreadCount > 0 && (
                 <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-red-500 text-[10px] font-mono font-bold text-white flex items-center justify-center">
                   {unreadCount}
@@ -273,7 +276,7 @@ export function TopBar({
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-[#0C1A2E] border border-sky-400/25 shadow-2xl p-3 z-50">
+              <div className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-80 sm:w-96 sm:max-w-none rounded-xl bg-[#0C1A2E] border border-sky-400/25 shadow-2xl p-3 z-50">
                 <div className="flex items-center justify-between pb-2.5 border-b border-sky-400/15">
                   <h2 className="text-sm font-semibold text-white">Emergency Alerts (DEMO)</h2>
                   <button
@@ -281,7 +284,7 @@ export function TopBar({
                     onClick={onMarkAllRead}
                     className="inline-flex items-center gap-1 text-xs text-cyan-300 hover:text-cyan-200"
                   >
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
                     Mark all read
                   </button>
                 </div>
@@ -300,12 +303,12 @@ export function TopBar({
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <SeverityIndicator severity={n.severity} lang={lang} compact />
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                        <span className="font-mono text-[11px] text-slate-300 tabular-nums">
                           {formatIstTime(n.timestampIso)} IST
                         </span>
                       </div>
                       <p className="text-xs font-semibold text-slate-100">{n.title}</p>
-                      <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{n.message}</p>
+                      <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">{n.message}</p>
                     </button>
                   ))}
                 </div>
@@ -333,9 +336,9 @@ export function TopBar({
               }}
               aria-label="Duty Officer profile"
               aria-expanded={profileOpen}
-              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-xs font-medium text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="touch-target inline-flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-lg border border-sky-400/20 bg-[#0D1E36] hover:bg-[#132947] text-xs font-medium text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <User className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              <User className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-cyan-400" aria-hidden="true" />
               <span className="hidden sm:inline whitespace-nowrap">Duty Officer</span>
             </button>
 
@@ -384,7 +387,7 @@ export function TopBar({
       {mobileSearchOpen && (
         <div className="md:hidden px-3 pb-3 border-t border-sky-400/10 pt-2 relative">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
@@ -397,9 +400,10 @@ export function TopBar({
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                aria-label="Clear mobile search"
+                className="touch-target absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-300 hover:text-white"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>

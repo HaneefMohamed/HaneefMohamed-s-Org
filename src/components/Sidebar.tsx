@@ -85,7 +85,7 @@ export function Sidebar({
       {NAV_GROUPS.map((group) => (
         <div key={group.heading} className="space-y-1">
           {(!collapsed || isMobile) && (
-            <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
               {group.heading}
             </p>
           )}
@@ -102,7 +102,7 @@ export function Sidebar({
                 }}
                 title={collapsed && !isMobile ? `${label} — ${tip}` : tip}
                 aria-current={isActive ? "page" : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                className={`touch-target w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   isActive
                     ? "bg-cyan-500/15 text-cyan-200 border border-cyan-400/30"
                     : id === "quickstart"
@@ -161,7 +161,11 @@ export function Sidebar({
             aria-label={collapsed ? "Expand navigation sidebar" : "Collapse navigation sidebar"}
             className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            {collapsed ? (
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
         {renderNavList(false)}
@@ -177,7 +181,12 @@ export function Sidebar({
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation"
+        >
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-xs"
             onClick={onCloseMobile}
@@ -190,9 +199,9 @@ export function Sidebar({
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Close navigation menu"
-                className="p-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800"
+                className="touch-target p-2 rounded-md text-slate-200 hover:text-white hover:bg-slate-800"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
             {renderNavList(true)}

@@ -8,6 +8,7 @@ import {
   Severity,
 } from "../types/resq";
 import { formatInr, formatIstDateTime } from "../utils/localization";
+import { sanitizeTextInput } from "../utils/security";
 import { SeverityIndicator } from "./SeverityIndicator";
 
 interface MissionPlannerViewProps {
@@ -41,18 +42,20 @@ export function MissionPlannerView({
   const [medicalKits, setMedicalKits] = useState("15");
   const [foodWater, setFoodWater] = useState("100");
   const [recommendedAction, setRecommendedAction] = useState("");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const filtered = missions.filter((m) => stageFilter === "All" || m.stage === stageFilter);
 
   const handleCreateMission = (e: React.FormEvent) => {
     e.preventDefault();
     const inc = incidents.find((i) => i.id === incidentId) ?? incidents[0];
-    if (!inc || !title.trim()) return;
+    const safeTitle = sanitizeTextInput(title, 140);
+    if (!inc || !safeTitle) return;
 
     const newMission: RescueMission = {
       id: `mis-${Date.now()}`,
       code: `CUD-OP-${String(missions.length + 1).padStart(2, "0")}`,
-      title: title.trim(),
+      title: safeTitle,
       incidentId: inc.id,
       locationName: inc.locality,
       taluk: inc.taluk,
@@ -60,15 +63,15 @@ export function MissionPlannerView({
       lng: inc.lng,
       priority: inc.severity,
       stage: "Pending",
-      assignedTeam: assignedTeam.trim() || "Unassigned",
-      requiredTeams: Math.max(1, Number(requiredTeams) || 1),
-      requiredAmbulances: Math.max(0, Number(requiredAmbulances) || 0),
-      requiredBoats: Math.max(0, Number(requiredBoats) || 0),
-      medicalKitsRequired: Math.max(0, Number(medicalKits) || 0),
-      foodWaterPackets: Math.max(0, Number(foodWater) || 0),
+      assignedTeam: sanitizeTextInput(assignedTeam, 100) || "Unassigned",
+      requiredTeams: Math.min(50, Math.max(1, Math.round(Number(requiredTeams) || 1))),
+      requiredAmbulances: Math.min(100, Math.max(0, Math.round(Number(requiredAmbulances) || 0))),
+      requiredBoats: Math.min(100, Math.max(0, Math.round(Number(requiredBoats) || 0))),
+      medicalKitsRequired: Math.min(5000, Math.max(0, Math.round(Number(medicalKits) || 0))),
+      foodWaterPackets: Math.min(50000, Math.max(0, Math.round(Number(foodWater) || 0))),
       shelterCapacityNeeded: inc.affectedPeopleEstimate,
       roadAccessibility: inc.roadAccessibility,
-      recommendedAction: recommendedAction.trim() || inc.recommendedAction,
+      recommendedAction: sanitizeTextInput(recommendedAction, 300) || inc.recommendedAction,
       estimatedCostInr: 75000,
       createdAtIso: new Date().toISOString(),
       humanApproved: false,
@@ -79,6 +82,7 @@ export function MissionPlannerView({
     setTitle("");
     setRecommendedAction("");
     setShowForm(false);
+    setStatusMessage(`Created draft rescue mission "${newMission.title}" (${newMission.code}).`);
   };
 
   const handleStageChange = (mission: RescueMission, nextStage: MissionStage) => {
@@ -88,6 +92,7 @@ export function MissionPlannerView({
       humanApproved: nextStage !== "Pending" ? true : mission.humanApproved,
       approvedBy: nextStage !== "Pending" && !mission.approvedBy ? "Duty Officer (Demo)" : mission.approvedBy,
     });
+    setStatusMessage(`Updated mission ${mission.code} stage to ${nextStage}.`);
   };
 
   return (
@@ -102,13 +107,24 @@ export function MissionPlannerView({
 
         <button
           type="button"
+          aria-expanded={showForm}
           onClick={() => setShowForm((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors"
+          className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4" aria-hidden="true" />
           {showForm ? "Close Mission Form" : "Create Demo Mission"}
         </button>
       </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-emerald-500/10 border border-emerald-400/35 rounded-xl px-4 py-2.5 text-xs text-emerald-200"
+        >
+          {statusMessage}
+        </div>
+      )}
 
       {/* Create Mission Form */}
       {showForm && (
@@ -257,13 +273,14 @@ export function MissionPlannerView({
       )}
 
       {/* Stage Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter rescue missions by stage">
         {(["All", ...STAGES] as const).map((st) => (
           <button
             key={st}
             type="button"
+            aria-pressed={stageFilter === st}
             onClick={() => setStageFilter(st)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+            className={`touch-target px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
               stageFilter === st
                 ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
                 : "bg-[#0C1A2E] border-sky-400/15 text-slate-300 hover:text-white"
@@ -361,8 +378,9 @@ export function MissionPlannerView({
                   <button
                     key={st}
                     type="button"
+                    aria-pressed={mission.stage === st}
                     onClick={() => handleStageChange(mission, st)}
-                    className={`px-2.5 py-1 rounded border text-[11px] font-medium transition-colors ${
+                    className={`touch-target px-2.5 py-1 rounded border text-[11px] font-medium transition-colors ${
                       mission.stage === st
                         ? "bg-cyan-500 text-slate-950 border-cyan-400 font-semibold"
                         : "bg-[#07111F] border-slate-700 text-slate-300 hover:border-cyan-400/40"
@@ -377,9 +395,9 @@ export function MissionPlannerView({
                 <button
                   type="button"
                   onClick={() => handleStageChange(mission, "Approved")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-medium hover:bg-emerald-500/25"
+                  className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-medium hover:bg-emerald-500/25"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   Approve Mission
                 </button>
               )}
@@ -388,8 +406,8 @@ export function MissionPlannerView({
         ))}
 
         {filtered.length === 0 && (
-          <div className="bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-10 text-center text-xs text-slate-400 space-y-2">
-            <Navigation className="h-6 w-6 mx-auto text-slate-500" />
+          <div className="bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-10 text-center text-xs text-slate-300 space-y-2">
+            <Navigation className="h-6 w-6 mx-auto text-slate-400" aria-hidden="true" />
             <p>No missions in "{stageFilter}" stage.</p>
           </div>
         )}

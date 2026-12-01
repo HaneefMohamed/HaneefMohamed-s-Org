@@ -158,7 +158,7 @@ export function HelpCentreView({ onNavigateModule }: HelpCentreViewProps) {
             <button
               type="button"
               onClick={() => onNavigateModule(id)}
-              className="w-full py-2 px-3 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-100 transition-colors"
+              className="touch-target w-full py-2 px-3 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-100 transition-colors"
             >
               Open {title}
             </button>

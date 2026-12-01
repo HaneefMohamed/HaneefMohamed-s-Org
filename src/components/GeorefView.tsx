@@ -14,6 +14,8 @@ import {
   Severity,
 } from "../types/resq";
 import { inferNearestTaluk, validateCuddaloreCoordinates } from "../utils/resqEngine";
+import { sanitizeTextInput, validateImageUpload } from "../utils/security";
+import { GeorefPinholePanel } from "./GeorefPinholePanel";
 
 interface GeorefViewProps {
   initialCoords?: { lat: number; lng: number } | null;
@@ -117,6 +119,15 @@ export function GeorefView({
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setValidationError(null);
+
+    const check = validateImageUpload(file);
+    if (!check.ok) {
+      setValidationError(check.error ?? "Invalid image file.");
+      e.target.value = "";
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
@@ -130,7 +141,11 @@ export function GeorefView({
     e.preventDefault();
     setSavedNotice(null);
 
-    if (!title.trim() || !locality.trim()) {
+    const cleanTitle = sanitizeTextInput(title, 140);
+    const cleanLocality = sanitizeTextInput(locality, 140);
+    const cleanNotes = sanitizeTextInput(notes, 400);
+
+    if (!cleanTitle || !cleanLocality) {
       setValidationError("Please enter both an incident title and a locality description.");
       return;
     }
@@ -139,25 +154,27 @@ export function GeorefView({
       return;
     }
 
+    const boundedAffected = Math.min(500000, Math.max(0, Math.round(Number(affectedEst) || 0)));
+
     setValidationError(null);
     const inferredTaluk = inferNearestTaluk(parsedLat, parsedLng);
     const newId = `inc-${Date.now()}`;
 
     const newIncident: DisasterIncident = {
       id: newId,
-      title: title.trim(),
+      title: cleanTitle,
       taluk: inferredTaluk,
-      locality: locality.trim(),
+      locality: cleanLocality,
       lat: parsedLat,
       lng: parsedLng,
       disasterType,
       severity,
-      affectedPeopleEstimate: Math.max(0, Number(affectedEst) || 0),
+      affectedPeopleEstimate: boundedAffected,
       affectedAreaSqKm: severity === "Critical" ? 1.5 : severity === "High" ? 0.8 : 0.35,
       floodDepthMeters: disasterType === "Flood" || disasterType === "Coastal Inundation" ? 0.6 : null,
       roadAccessibility: severity === "Critical" ? "Blocked" : "Partially Blocked",
       buildingDamageLevel: severity === "Critical" ? "Moderate" : "Minor",
-      infrastructureImpact: notes.trim() || "Manually georeferenced operator entry; ground check advised.",
+      infrastructureImpact: cleanNotes || "Manually georeferenced operator entry; ground check advised.",
       coastalInundationRisk: disasterType === "Coastal Inundation" || disasterType === "Storm Surge",
       georefSource,
       groundControlRef: selectedLandmark.referenceCode,
@@ -168,7 +185,7 @@ export function GeorefView({
       visionAnalysisId: initialMedia?.visionId,
       recommendedAction: `Verify manually georeferenced incident in ${inferredTaluk} Taluk and review in Five-Agent Workflow.`,
       isDemoData: false,
-      notes: notes.trim(),
+      notes: cleanNotes,
     };
 
     onSaveIncident(newIncident);
@@ -180,20 +197,32 @@ export function GeorefView({
   return (
     <div className="space-y-4">
       {/* Privacy & GPS-Free Guarantee Banner */}
-      <div className="bg-[#0C1A2E] border border-cyan-400/25 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <section className="bg-[#0C1A2E] border border-cyan-400/25 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-cyan-300 text-xs font-semibold">
-            <Crosshair className="h-4 w-4" />
+            <Crosshair className="h-4 w-4" aria-hidden="true" />
             <span>GPS-Free Georeferencing Workflow (Zero Device Tracking)</span>
           </div>
           <h1 className="font-display text-xl font-bold text-white">
             Manual & Ground-Control Incident Georeferencing
           </h1>
-          <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
-            RESQ-AI never accesses browser geolocation, device GPS, or GPRS telemetry. Coordinates are strictly entered manually, clicked on the Cuddalore map, or anchored to verified ground-control landmarks.
+          <p className="text-xs text-slate-200 max-w-3xl leading-relaxed">
+            RESQ-AI never accesses browser geolocation, device GPS, or GPRS telemetry. Coordinates are strictly entered manually, clicked on the Cuddalore map, projected via pinhole camera ray math, or anchored to verified ground-control landmarks.
           </p>
         </div>
-      </div>
+      </section>
+
+      {/* Pinhole Camera Ray Projection & 10 m Accuracy Panel */}
+      <GeorefPinholePanel
+        anchorLat={coordCheck.valid ? parsedLat : 11.7435}
+        anchorLng={coordCheck.valid ? parsedLng : 79.7862}
+        onApplyProjectedCoords={(lat, lng) => {
+          setLatInput(lat.toFixed(5));
+          setLngInput(lng.toFixed(5));
+          setGeorefSource("Drone Survey Reference");
+          setConfidence("High");
+        }}
+      />
 
       <form onSubmit={handleSaveRecord} className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         {/* Left: Interactive Map Picker & Image Preview */}
@@ -213,7 +242,7 @@ export function GeorefView({
               onClick={handleSvgMapClick}
               className="w-full h-72 rounded-lg bg-[#060E1B] border border-sky-400/20 cursor-crosshair"
               role="img"
-              aria-label="Click to manually select Cuddalore coordinates"
+              aria-label="Cuddalore reference coordinate picker map"
             >
               {[80, 160, 240, 320].map((y) => (
                 <line key={y} x1="0" y1={y} x2="600" y2={y} stroke="rgba(56,189,248,0.1)" />
@@ -231,8 +260,8 @@ export function GeorefView({
                 const p = projectPoint(hub.lat, hub.lng);
                 return (
                   <g key={hub.id}>
-                    <circle cx={p.x} cy={p.y} r="3.5" fill="#64748B" />
-                    <text x={p.x + 7} y={p.y + 3} fill="#94A3B8" fontSize="10">
+                    <circle cx={p.x} cy={p.y} r="3.5" fill="#94A3B8" />
+                    <text x={p.x + 7} y={p.y + 3} fill="#CBD5E1" fontSize="10">
                       {hub.name}
                     </text>
                   </g>
@@ -244,12 +273,26 @@ export function GeorefView({
                 return (
                   <rect
                     key={lm.id}
-                    x={p.x - 3}
-                    y={p.y - 3}
-                    width="6"
-                    height="6"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Apply Ground-Control Landmark ${lm.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleApplyLandmark(lm.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleApplyLandmark(lm.id);
+                      }
+                    }}
+                    x={p.x - 4}
+                    y={p.y - 4}
+                    width="8"
+                    height="8"
                     fill="#F59E0B"
-                    opacity="0.7"
+                    opacity="0.85"
+                    className="cursor-pointer"
                   />
                 );
               })}
@@ -265,9 +308,9 @@ export function GeorefView({
               })()}
             </svg>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-              <span>Click anywhere on the grid to set coordinates manually.</span>
-              <span className={coordCheck.withinDistrict ? "text-emerald-400" : "text-orange-400"}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+              <span>Click the grid or press Enter on any amber GCL square to set coordinates manually.</span>
+              <span className={coordCheck.withinDistrict ? "text-emerald-300" : "text-orange-300"}>
                 {coordCheck.reason}
               </span>
             </div>
@@ -280,14 +323,14 @@ export function GeorefView({
               </h2>
               <label
                 htmlFor="georef-img-upload"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/25 text-xs text-cyan-200 cursor-pointer hover:bg-[#163052]"
+                className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/25 text-xs text-cyan-200 cursor-pointer hover:bg-[#163052]"
               >
-                <Upload className="h-3.5 w-3.5" />
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 Upload Photo
                 <input
                   id="georef-img-upload"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
                   onChange={handleImageUpload}
                   className="sr-only"
                 />
@@ -296,7 +339,7 @@ export function GeorefView({
             <div className="aspect-video rounded-lg overflow-hidden border border-sky-400/15 bg-[#07111F]">
               <img
                 src={imageUrl}
-                alt="Georeferenced disaster evidence preview"
+                alt={`Georeferenced disaster evidence preview for ${locality}`}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -314,10 +357,10 @@ export function GeorefView({
                   key={label}
                   type="button"
                   onClick={() => setImageUrl(url)}
-                  className={`px-2.5 py-1 rounded text-[11px] border ${
+                  className={`touch-target px-2.5 py-1 rounded text-[11px] border ${
                     imageUrl === url
                       ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
-                      : "bg-[#07111F] border-slate-700 text-slate-300"
+                      : "bg-[#07111F] border-slate-600 text-slate-200"
                   }`}
                 >
                   Sample: {label}
@@ -335,14 +378,14 @@ export function GeorefView({
 
           <div className="space-y-3 text-xs">
             <div>
-              <label htmlFor="georef-landmark" className="block text-slate-300 font-medium mb-1">
+              <label htmlFor="georef-landmark" className="block text-slate-200 font-medium mb-1">
                 Verified Ground-Control Landmark Preset
               </label>
               <select
                 id="georef-landmark"
                 value={selectedLandmarkId}
                 onChange={(e) => handleApplyLandmark(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
+                className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
               >
                 {GROUND_CONTROL_LANDMARKS.map((lm) => (
                   <option key={lm.id} value={lm.id}>
@@ -354,74 +397,82 @@ export function GeorefView({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="georef-lat" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-lat" className="block text-slate-200 font-medium mb-1">
                   Manual Latitude (° N)
                 </label>
                 <input
                   id="georef-lat"
-                  type="text"
+                  type="number"
+                  step="any"
+                  min={-90}
+                  max={90}
                   value={latInput}
                   onChange={(e) => {
                     setLatInput(e.target.value);
                     setGeorefSource("Manual Coordinate Entry");
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 font-mono tabular-nums text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 font-mono tabular-nums text-slate-100"
                 />
               </div>
               <div>
-                <label htmlFor="georef-lng" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-lng" className="block text-slate-200 font-medium mb-1">
                   Manual Longitude (° E)
                 </label>
                 <input
                   id="georef-lng"
-                  type="text"
+                  type="number"
+                  step="any"
+                  min={-180}
+                  max={180}
                   value={lngInput}
                   onChange={(e) => {
                     setLngInput(e.target.value);
                     setGeorefSource("Manual Coordinate Entry");
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 font-mono tabular-nums text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 font-mono tabular-nums text-slate-100"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="georef-title" className="block text-slate-300 font-medium mb-1">
+              <label htmlFor="georef-title" className="block text-slate-200 font-medium mb-1">
                 Incident Title *
               </label>
               <input
                 id="georef-title"
                 type="text"
+                maxLength={140}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., Silver Beach Approach Embankment Waterlogging"
-                className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100 placeholder:text-slate-500"
+                className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100 placeholder:text-slate-400"
               />
             </div>
 
             <div>
-              <label htmlFor="georef-locality" className="block text-slate-300 font-medium mb-1">
+              <label htmlFor="georef-locality" className="block text-slate-200 font-medium mb-1">
                 Locality / Landmark Description *
               </label>
               <input
                 id="georef-locality"
                 type="text"
+                maxLength={140}
                 value={locality}
                 onChange={(e) => setLocality(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
+                className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label htmlFor="georef-type" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-type" className="block text-slate-200 font-medium mb-1">
                   Disaster Type
                 </label>
                 <select
                   id="georef-type"
                   value={disasterType}
                   onChange={(e) => setDisasterType(e.target.value as DisasterType)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
                 >
                   <option value="Flood">Flood</option>
                   <option value="Coastal Inundation">Coastal Inundation</option>
@@ -434,14 +485,14 @@ export function GeorefView({
               </div>
 
               <div>
-                <label htmlFor="georef-severity" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-severity" className="block text-slate-200 font-medium mb-1">
                   Severity
                 </label>
                 <select
                   id="georef-severity"
                   value={severity}
                   onChange={(e) => setSeverity(e.target.value as Severity)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
                 >
                   <option value="Critical">Critical</option>
                   <option value="High">High</option>
@@ -452,30 +503,31 @@ export function GeorefView({
               </div>
 
               <div>
-                <label htmlFor="georef-affected" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-affected" className="block text-slate-200 font-medium mb-1">
                   Est. People Affected
                 </label>
                 <input
                   id="georef-affected"
                   type="number"
                   min={0}
+                  max={500000}
                   value={affectedEst}
                   onChange={(e) => setAffectedEst(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 font-mono tabular-nums text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 font-mono tabular-nums text-slate-100"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="georef-source" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-source" className="block text-slate-200 font-medium mb-1">
                   Georeferencing Source
                 </label>
                 <select
                   id="georef-source"
                   value={georefSource}
                   onChange={(e) => setGeorefSource(e.target.value as GeorefSource)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
                 >
                   <option value="Manual Map Selection">Manual Map Selection</option>
                   <option value="Manual Coordinate Entry">Manual Coordinate Entry</option>
@@ -486,14 +538,14 @@ export function GeorefView({
               </div>
 
               <div>
-                <label htmlFor="georef-confidence" className="block text-slate-300 font-medium mb-1">
+                <label htmlFor="georef-confidence" className="block text-slate-200 font-medium mb-1">
                   Location Confidence
                 </label>
                 <select
                   id="georef-confidence"
                   value={confidence}
                   onChange={(e) => setConfidence(e.target.value as LocationConfidence)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
+                  className="touch-target w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100"
                 >
                   <option value="High">High (Landmark / Survey Verified)</option>
                   <option value="Medium">Medium (Approximate Road Segment)</option>
@@ -503,31 +555,40 @@ export function GeorefView({
             </div>
 
             <div>
-              <label htmlFor="georef-notes" className="block text-slate-300 font-medium mb-1">
+              <label htmlFor="georef-notes" className="block text-slate-200 font-medium mb-1">
                 Field Notes / Access Constraints
               </label>
               <textarea
                 id="georef-notes"
                 rows={2}
+                maxLength={400}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Describe visible landmarks, road clearance, or electrical hazards..."
-                className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100 placeholder:text-slate-500"
+                className="w-full px-3 py-2 rounded-lg bg-[#07111F] border border-sky-400/20 text-slate-100 placeholder:text-slate-400"
               />
             </div>
           </div>
 
           {validationError && (
-            <div className="flex items-center gap-2 text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg p-3">
-              <ShieldAlert className="h-4 w-4 shrink-0" />
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="flex items-center gap-2 text-xs text-red-200 bg-red-500/10 border border-red-500/35 rounded-lg p-3"
+            >
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{validationError}</span>
             </div>
           )}
 
           {savedNotice && (
-            <div className="flex items-center justify-between gap-2 text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-between gap-2 text-xs text-emerald-200 bg-emerald-500/10 border border-emerald-500/35 rounded-lg p-3"
+            >
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{savedNotice}</span>
               </div>
             </div>
@@ -536,16 +597,16 @@ export function GeorefView({
           <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-sky-400/15">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors"
+              className="touch-target inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors"
             >
-              <MapPin className="h-4 w-4" />
+              <MapPin className="h-4 w-4" aria-hidden="true" />
               Save & Validate Georeferenced Incident
             </button>
 
             <button
               type="button"
               onClick={() => onNavigateToMap("")}
-              className="px-3.5 py-2.5 rounded-lg bg-[#10223B] hover:bg-[#163052] border border-sky-400/25 text-xs font-medium text-slate-200"
+              className="touch-target px-3.5 py-2.5 rounded-lg bg-[#10223B] hover:bg-[#163052] border border-sky-400/25 text-xs font-medium text-slate-100"
             >
               View All on Cuddalore Map
             </button>

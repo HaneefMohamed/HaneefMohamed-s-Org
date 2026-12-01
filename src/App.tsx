@@ -3,6 +3,7 @@ import { AgentsView } from "./components/AgentsView";
 import { CuddaloreMap } from "./components/CuddaloreMap";
 import { DamageAssessmentView } from "./components/DamageAssessmentView";
 import { DashboardView } from "./components/DashboardView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { GeorefView } from "./components/GeorefView";
 import { GuidedAssessmentView } from "./components/GuidedAssessmentView";
 import { HelpCentreView } from "./components/HelpCentreView";
@@ -338,6 +339,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#07111F] text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-cyan-400 focus:text-slate-950 focus:font-bold focus:text-xs focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        Skip to content
+      </a>
+
       <TopBar
         lang={lang}
         onToggleLanguage={handleToggleLanguage}
@@ -367,8 +375,27 @@ export default function App() {
           savedCount={savedAssessments.length}
         />
 
-        <main className="flex-1 min-w-0 p-4 sm:p-5 lg:p-6 overflow-y-auto">
-          <div className="max-w-[1440px] mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          aria-label="RESQ-AI Command Workspace"
+          className="flex-1 min-w-0 p-4 sm:p-5 lg:p-6 overflow-y-auto focus:outline-none"
+        >
+          <div className="max-w-[1440px] mx-auto space-y-4">
+            {!initial.storageAvailable && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="bg-amber-500/10 border border-amber-400/35 rounded-lg px-3.5 py-2 text-xs text-amber-200"
+              >
+                Browser localStorage is unavailable or restricted. Changes are kept in memory for this session only.
+              </div>
+            )}
+            <ErrorBoundary
+              key={activeModule}
+              moduleName={activeModule}
+              onResetToDashboard={() => setActiveModule("dashboard")}
+            >
             {activeModule === "dashboard" && (
               <DashboardView
                 lang={lang}
@@ -554,6 +581,7 @@ export default function App() {
                 resources={resources}
                 visionAnalyses={visionAnalyses}
                 agentRuns={agentRuns}
+                onNavigateModule={setActiveModule}
               />
             )}
 
@@ -570,6 +598,7 @@ export default function App() {
                 onResetDemoData={handleResetDemoData}
               />
             )}
+            </ErrorBoundary>
           </div>
         </main>
       </div>

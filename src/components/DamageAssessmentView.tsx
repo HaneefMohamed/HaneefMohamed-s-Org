@@ -28,6 +28,7 @@ export function DamageAssessmentView({
   onSendToAgents,
 }: DamageAssessmentViewProps) {
   const [selectedSeverity, setSelectedSeverity] = useState<Severity | "All">("All");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const filtered = incidents.filter(
     (inc) => selectedSeverity === "All" || inc.severity === selectedSeverity
@@ -55,13 +56,14 @@ export function DamageAssessmentView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter assessments by severity">
           {(["All", "Critical", "High", "Moderate", "Low", "Unknown"] as const).map((sev) => (
             <button
               key={sev}
               type="button"
+              aria-pressed={selectedSeverity === sev}
               onClick={() => setSelectedSeverity(sev)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+              className={`touch-target px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                 selectedSeverity === sev
                   ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
                   : "bg-[#07111F] border-sky-400/15 text-slate-300 hover:text-white"
@@ -73,6 +75,16 @@ export function DamageAssessmentView({
         </div>
       </div>
 
+      {statusMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-emerald-500/10 border border-emerald-400/35 rounded-xl px-4 py-2.5 text-xs text-emerald-200"
+        >
+          {statusMessage}
+        </div>
+      )}
+
       {/* Affected Area Chart + Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-4">
@@ -80,18 +92,24 @@ export function DamageAssessmentView({
             Estimated Affected Area by Taluk (km²)
           </h2>
           <p className="text-xs text-slate-400 mb-3">DEMO DATA · Illustrative impact footprint</p>
-          <div className="h-56 w-full">
+          <div
+            className="h-56 w-full"
+            role="img"
+            aria-label="Estimated Affected Area by Taluk Bar Chart"
+            aria-describedby="damage-taluk-chart-desc"
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="taluk" tick={{ fill: "#94A3B8", fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: "#94A3B8", fontSize: 11 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="taluk" tick={{ fill: "#CBD5E1", fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "#CBD5E1", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: "#07111F",
                     borderColor: "rgba(56,189,248,0.3)",
                     borderRadius: "8px",
                     fontSize: "12px",
+                    color: "#F8FAFC",
                   }}
                 />
                 <Bar dataKey="sqKm" name="Affected Area (km²)" radius={[5, 5, 0, 0]}>
@@ -102,6 +120,10 @@ export function DamageAssessmentView({
               </BarChart>
             </ResponsiveContainer>
           </div>
+          <p id="damage-taluk-chart-desc" className="sr-only">
+            Estimated affected area by taluk:{" "}
+            {chartData.map((d) => `${d.taluk} ${d.sqKm} square kilometres`).join(", ")}.
+          </p>
         </div>
 
         <div className="lg:col-span-5 bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-4 space-y-3">
@@ -214,20 +236,24 @@ export function DamageAssessmentView({
                 {inc.verificationStatus !== "Approved" && (
                   <button
                     type="button"
-                    onClick={() =>
-                      onUpdateVerification(inc.id, "Approved", "Duty Officer (Verified in Console)")
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-medium hover:bg-emerald-500/25 transition-colors"
+                    onClick={() => {
+                      onUpdateVerification(inc.id, "Approved", "Duty Officer (Verified in Console)");
+                      setStatusMessage(`Marked "${inc.title}" as Approved.`);
+                    }}
+                    className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-medium hover:bg-emerald-500/25 transition-colors"
                   >
-                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                     Approve Assessment
                   </button>
                 )}
                 {inc.verificationStatus === "Unverified" && (
                   <button
                     type="button"
-                    onClick={() => onUpdateVerification(inc.id, "Under Review", "Duty Officer")}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-slate-200 hover:text-white"
+                    onClick={() => {
+                      onUpdateVerification(inc.id, "Under Review", "Duty Officer");
+                      setStatusMessage(`Marked "${inc.title}" as Under Review.`);
+                    }}
+                    className="touch-target px-2.5 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-slate-200 hover:text-white"
                   >
                     Mark Under Review
                   </button>

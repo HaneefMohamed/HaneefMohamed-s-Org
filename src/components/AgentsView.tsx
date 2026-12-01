@@ -261,16 +261,31 @@ export function AgentsView({
           </div>
         </div>
 
-        {/* Workflow Progress Bar */}
+        {/* Workflow Progress Bar & Live Status */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400">
+            <span className="text-slate-300">
               Selected Incident:{" "}
-              <span className="text-slate-200 font-medium">{selectedIncident?.title}</span>
+              <span className="text-slate-100 font-medium">{selectedIncident?.title}</span>
             </span>
-            <span className="font-mono tabular-nums text-cyan-300">{progressPct}% Pipeline</span>
+            <span
+              role="status"
+              aria-live="polite"
+              className="font-mono tabular-nums text-cyan-300"
+            >
+              {runningStep !== null
+                ? `Running Agent ${runningStep} of 5 (${progressPct}%)`
+                : `${progressPct}% Pipeline`}
+            </span>
           </div>
-          <div className="h-2 rounded-full bg-[#07111F] overflow-hidden border border-sky-400/15">
+          <div
+            role="progressbar"
+            aria-valuenow={progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Five-agent workflow completion progress"
+            className="h-2 rounded-full bg-[#07111F] overflow-hidden border border-sky-400/15"
+          >
             <div
               className="h-full bg-cyan-400 transition-[width] duration-300"
               style={{ width: `${progressPct}%` }}
@@ -454,21 +469,23 @@ export function AgentsView({
             </div>
 
             {savedFeedback && (
-              <p className="text-xs text-emerald-300 font-medium">{savedFeedback}</p>
+              <p role="status" aria-live="polite" className="text-xs text-emerald-200 font-medium">
+                {savedFeedback}
+              </p>
             )}
 
             {/* Mandatory Human Approval & Save Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-sky-400/15">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-300">
                 Authorisation Gate: Review AI reasoning above before approving or creating a Rescue Mission.
               </p>
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleSaveSnapshot}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/25 text-slate-100 font-medium text-xs transition-colors"
+                  className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/25 text-slate-100 font-medium text-xs transition-colors"
                 >
-                  <BookmarkPlus className="h-4 w-4 text-cyan-400" />
+                  <BookmarkPlus className="h-4 w-4 text-cyan-400" aria-hidden="true" />
                   Save Assessment
                 </button>
 
@@ -476,18 +493,18 @@ export function AgentsView({
                   <button
                     type="button"
                     onClick={handleApproveMission}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors"
+                    className="touch-target inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors"
                   >
-                    <ShieldCheck className="h-4 w-4" />
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                     Approve & Create Rescue Mission
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={onNavigateMissions}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-200 font-semibold text-xs hover:bg-cyan-500/30"
+                    className="touch-target inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-200 font-semibold text-xs hover:bg-cyan-500/30"
                   >
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-300" aria-hidden="true" />
                     Mission {createdMissionCode ?? ""} Created — Open Planner
                   </button>
                 )}

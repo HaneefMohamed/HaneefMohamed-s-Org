@@ -17,6 +17,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { useState } from "react";
 import {
   Bar,
   BarChart,
@@ -126,6 +127,8 @@ export function DashboardView({
     (a, b) => new Date(b.timestampIso).getTime() - new Date(a.timestampIso).getTime()
   );
 
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+
   const handleQuickPdfExport = (inc: DisasterIncident) => {
     exportIncidentPdfReport({
       incident: inc,
@@ -134,6 +137,7 @@ export function DashboardView({
       agentRun: latestAgentRun?.incidentId === inc.id ? latestAgentRun : undefined,
       resources,
     });
+    setExportNotice(`Prepared PDF dossier for ${inc.locality}.`);
   };
 
   return (
@@ -143,9 +147,9 @@ export function DashboardView({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-cyan-300">
             <span>{t("appSubtitle", lang)}</span>
-            <span className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-amber-300">{t("demoBadge", lang)} MODE</span>
-            <span className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span>{t("gpsFreeBadge", lang)}</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -171,25 +175,25 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigateModule("map")}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+              className="touch-target inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
             >
-              <Compass className="h-3.5 w-3.5 text-cyan-400" />
+              <Compass className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               {t("openMap", lang)}
             </button>
             <button
               type="button"
               onClick={() => onNavigateModule("vision")}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+              className="touch-target inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
             >
-              <ScanEye className="h-3.5 w-3.5 text-cyan-400" />
+              <ScanEye className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               {t("analyzeImagery", lang)}
             </button>
             <button
               type="button"
               onClick={() => onNavigateModule("help")}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+              className="touch-target inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10223B] hover:bg-[#173255] border border-sky-400/20 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
             >
-              <HelpCircle className="h-3.5 w-3.5 text-cyan-400" />
+              <HelpCircle className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               How to Use
             </button>
           </div>
@@ -429,36 +433,43 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => incidents[0] && handleQuickPdfExport(incidents[0])}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#07111F] hover:bg-slate-800/70 border border-sky-400/20 text-xs text-slate-200 font-medium"
+              className="touch-target inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#07111F] hover:bg-slate-800/70 border border-sky-400/20 text-xs text-slate-200 font-medium"
             >
-              <FileText className="h-3.5 w-3.5 text-cyan-400" />
+              <FileText className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               PDF
             </button>
             <button
               type="button"
-              onClick={() =>
-                downloadTextFile("resq_ai_cuddalore_incidents.csv", buildIncidentsCsv(incidents), "text/csv")
-              }
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#07111F] hover:bg-slate-800/70 border border-sky-400/20 text-xs text-slate-200 font-medium"
+              onClick={() => {
+                downloadTextFile("resq_ai_cuddalore_incidents.csv", buildIncidentsCsv(incidents), "text/csv");
+                setExportNotice(`Exported ${incidents.length} incidents to CSV.`);
+              }}
+              className="touch-target inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#07111F] hover:bg-slate-800/70 border border-sky-400/20 text-xs text-slate-200 font-medium"
             >
-              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
               CSV
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
                 downloadTextFile(
                   "resq_ai_cuddalore_incidents.geojson",
                   buildIncidentsGeoJson(incidents),
                   "application/geo+json"
-                )
-              }
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#07111F] hover:bg-slate-800/70 border border-sky-400/20 text-xs text-slate-200 font-medium"
+                );
+                setExportNotice(`Exported ${incidents.length} incidents to GeoJSON.`);
+              }}
+              className="touch-target inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#07111F] hover:bg-slate-800/70 border border-sky-400/20 text-xs text-slate-200 font-medium"
             >
-              <Crosshair className="h-3.5 w-3.5 text-amber-300" />
+              <Crosshair className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
               GeoJSON
             </button>
           </div>
+          {exportNotice && (
+            <p role="status" aria-live="polite" className="text-[11px] text-emerald-300">
+              {exportNotice}
+            </p>
+          )}
         </div>
       </div>
 
@@ -481,12 +492,17 @@ export function DashboardView({
               Damage Engine →
             </button>
           </div>
-          <div className="h-60 w-full">
+          <div
+            className="h-60 w-full"
+            role="img"
+            aria-label="Disaster Severity Distribution Bar Chart"
+            aria-describedby="dashboard-severity-chart-desc"
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={severityCounts} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" tick={{ fill: "#94A3B8", fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fill: "#94A3B8", fontSize: 12 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="name" tick={{ fill: "#CBD5E1", fontSize: 12 }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fill: "#CBD5E1", fontSize: 12 }} axisLine={false} tickLine={false} />
                 <Tooltip
                   cursor={{ fill: "rgba(56,189,248,0.08)" }}
                   contentStyle={{
@@ -505,6 +521,10 @@ export function DashboardView({
               </BarChart>
             </ResponsiveContainer>
           </div>
+          <p id="dashboard-severity-chart-desc" className="sr-only">
+            Incident severity counts:{" "}
+            {severityCounts.map((s) => `${s.name} ${s.count}`).join(", ")}.
+          </p>
         </div>
 
         {/* District-wide 8-Hub Risk Overview */}
@@ -596,11 +616,11 @@ export function DashboardView({
                   >
                     Locate on Map
                   </button>
-                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span aria-hidden="true" className="text-slate-400">·</span>
                   <button
                     type="button"
                     onClick={() => onSelectIncidentForAgents(inc.id)}
-                    className="text-slate-300 hover:text-white font-medium"
+                    className="text-slate-200 hover:text-white font-medium"
                   >
                     Run 5-Agent Plan
                   </button>

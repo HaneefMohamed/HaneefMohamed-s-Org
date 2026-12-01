@@ -64,21 +64,37 @@ const SEED_SAVED_ASSESSMENTS: SavedAssessment[] = [
   },
 ];
 
-function safeRead<T>(key: string, fallback: T): T {
+function safeRead<T>(key: string, fallback: T, expectArray = false): T {
   try {
+    if (typeof window === "undefined" || !window.localStorage) return fallback;
     const raw = window.localStorage.getItem(key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw) as unknown;
+    if (expectArray && !Array.isArray(parsed)) return fallback;
+    return parsed as T;
   } catch {
     return fallback;
   }
 }
 
+export function isLocalStorageAvailable(): boolean {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return false;
+    const probe = "__resq_storage_probe__";
+    window.localStorage.setItem(probe, "1");
+    window.localStorage.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function safeWrite<T>(key: string, value: T): void {
   try {
+    if (typeof window === "undefined" || !window.localStorage) return;
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore storage quota issues cleanly
+    // Ignore storage quota / private-browsing restrictions cleanly
   }
 }
 
@@ -92,19 +108,23 @@ export interface PersistedState {
   savedAssessments: SavedAssessment[];
   language: Language;
   offlineSimulated: boolean;
+  storageAvailable: boolean;
 }
 
 export function loadPersistedState(): PersistedState {
+  const savedLang = safeRead<Language>(STORAGE_KEYS.language, "en");
+  const lang: Language = savedLang === "ta" ? "ta" : "en";
   return {
-    incidents: safeRead(STORAGE_KEYS.incidents, SEED_INCIDENTS),
-    missions: safeRead(STORAGE_KEYS.missions, SEED_MISSIONS),
-    resources: safeRead(STORAGE_KEYS.resources, SEED_RESOURCES),
-    visionAnalyses: safeRead(STORAGE_KEYS.vision, SEED_VISION_ANALYSES),
-    bulletins: safeRead(STORAGE_KEYS.bulletins, SEED_BULLETINS),
-    notifications: safeRead(STORAGE_KEYS.notifications, SEED_NOTIFICATIONS),
-    savedAssessments: safeRead(STORAGE_KEYS.savedAssessments, SEED_SAVED_ASSESSMENTS),
-    language: safeRead<Language>(STORAGE_KEYS.language, "en"),
-    offlineSimulated: safeRead<boolean>(STORAGE_KEYS.offlineSim, false),
+    incidents: safeRead(STORAGE_KEYS.incidents, SEED_INCIDENTS, true),
+    missions: safeRead(STORAGE_KEYS.missions, SEED_MISSIONS, true),
+    resources: safeRead(STORAGE_KEYS.resources, SEED_RESOURCES, true),
+    visionAnalyses: safeRead(STORAGE_KEYS.vision, SEED_VISION_ANALYSES, true),
+    bulletins: safeRead(STORAGE_KEYS.bulletins, SEED_BULLETINS, true),
+    notifications: safeRead(STORAGE_KEYS.notifications, SEED_NOTIFICATIONS, true),
+    savedAssessments: safeRead(STORAGE_KEYS.savedAssessments, SEED_SAVED_ASSESSMENTS, true),
+    language: lang,
+    offlineSimulated: Boolean(safeRead<boolean>(STORAGE_KEYS.offlineSim, false)),
+    storageAvailable: isLocalStorageAvailable(),
   };
 }
 
@@ -154,5 +174,6 @@ export function resetAllDemoData(): PersistedState {
     savedAssessments: SEED_SAVED_ASSESSMENTS,
     language: "en",
     offlineSimulated: false,
+    storageAvailable: isLocalStorageAvailable(),
   };
 }

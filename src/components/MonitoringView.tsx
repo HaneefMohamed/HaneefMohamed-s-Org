@@ -58,11 +58,12 @@ export function MonitoringView({ lang, incidents, bulletins }: MonitoringViewPro
       </div>
 
       {/* Hazard Category Filter */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter bulletins by hazard type">
         <button
           type="button"
+          aria-pressed={hazardFilter === "All"}
           onClick={() => setHazardFilter("All")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+          className={`touch-target px-3 py-1.5 rounded-lg text-xs font-medium border ${
             hazardFilter === "All"
               ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
               : "bg-[#0C1A2E] border-sky-400/15 text-slate-300"
@@ -74,8 +75,9 @@ export function MonitoringView({ lang, incidents, bulletins }: MonitoringViewPro
           <button
             key={h}
             type="button"
+            aria-pressed={hazardFilter === h}
             onClick={() => setHazardFilter(h)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+            className={`touch-target px-3 py-1.5 rounded-lg text-xs font-medium border ${
               hazardFilter === h
                 ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
                 : "bg-[#0C1A2E] border-sky-400/15 text-slate-300 hover:text-white"
@@ -98,18 +100,24 @@ export function MonitoringView({ lang, incidents, bulletins }: MonitoringViewPro
             </div>
             <CloudRain className="h-4 w-4 text-cyan-400" />
           </div>
-          <div className="h-64 w-full">
+          <div
+            className="h-64 w-full"
+            role="img"
+            aria-label="24-Hour Illustrative Rainfall and Risk Index by Cuddalore Hub"
+            aria-describedby="monitoring-rainfall-chart-desc"
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={CUDDALORE_HUBS} margin={{ top: 8, right: 10, left: -14, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" tick={{ fill: "#94A3B8", fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: "#94A3B8", fontSize: 11 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="name" tick={{ fill: "#CBD5E1", fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "#CBD5E1", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: "#07111F",
                     borderColor: "rgba(56,189,248,0.3)",
                     borderRadius: "8px",
                     fontSize: "12px",
+                    color: "#F8FAFC",
                   }}
                 />
                 <Bar dataKey="rainfallMm24h" name="Rainfall (mm)" fill="#06B6D4" radius={[4, 4, 0, 0]} />
@@ -117,6 +125,10 @@ export function MonitoringView({ lang, incidents, bulletins }: MonitoringViewPro
               </BarChart>
             </ResponsiveContainer>
           </div>
+          <p id="monitoring-rainfall-chart-desc" className="sr-only">
+            Illustrative 24-hour rainfall and risk index across Cuddalore hubs:{" "}
+            {CUDDALORE_HUBS.map((h) => `${h.name}: ${h.rainfallMm24h} mm, risk ${h.riskScore}`).join("; ")}.
+          </p>
         </div>
 
         {/* Indian Agency Reference Matrix */}
@@ -164,7 +176,7 @@ export function MonitoringView({ lang, incidents, bulletins }: MonitoringViewPro
                   <div className="flex items-center gap-2">
                     <SeverityIndicator severity={b.severity} lang={lang} />
                     <span className="font-semibold text-cyan-300">{b.agency}</span>
-                    <span className="text-slate-500">·</span>
+                    <span aria-hidden="true" className="text-slate-400">·</span>
                     <span className="text-slate-300">{b.taluk} Taluk</span>
                   </div>
                   <span className="font-mono text-[11px] text-slate-400 tabular-nums">

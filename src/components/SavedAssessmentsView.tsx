@@ -67,8 +67,8 @@ export function SavedAssessmentsView({
       </div>
 
       {savedAssessments.length === 0 ? (
-        <div className="bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-10 text-center text-xs text-slate-400 space-y-2">
-          <BookmarkCheck className="h-8 w-8 mx-auto text-slate-500" />
+        <div className="bg-[#0C1A2E] border border-sky-400/15 rounded-xl p-10 text-center text-xs text-slate-300 space-y-2">
+          <BookmarkCheck className="h-8 w-8 mx-auto text-slate-400" aria-hidden="true" />
           <p>No saved assessments yet. Complete a Guided Assessment or click Save Assessment in Five-Agent AI.</p>
         </div>
       ) : (
@@ -109,14 +109,14 @@ export function SavedAssessmentsView({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-xs">
                       <SeverityIndicator severity={active.severity} lang={lang} />
-                      <span className="text-slate-400">{active.disasterType}</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="font-mono text-slate-400 tabular-nums">
+                      <span className="text-slate-300">{active.disasterType}</span>
+                      <span aria-hidden="true" className="text-slate-400">·</span>
+                      <span className="font-mono text-slate-300 tabular-nums">
                         {formatIstDateTime(active.savedAtIso)}
                       </span>
                     </div>
                     <h2 className="font-display text-lg font-bold text-white">{active.title}</h2>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-300">
                       {active.locality}, {active.taluk} · {active.lat.toFixed(4)}°N, {active.lng.toFixed(4)}°E
                     </p>
                   </div>
@@ -125,25 +125,25 @@ export function SavedAssessmentsView({
                     <button
                       type="button"
                       onClick={() => handleExportPdf(active)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400"
+                      className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400"
                     >
-                      <FileText className="h-3.5 w-3.5" />
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                       Export PDF
                     </button>
                     <button
                       type="button"
                       onClick={() => onLocateOnMap(active.incidentId)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-slate-100"
+                      className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-slate-100"
                     >
-                      <MapPin className="h-3.5 w-3.5" />
+                      <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                       Map
                     </button>
                     <button
                       type="button"
                       onClick={() => onSendToAgents(active.incidentId)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-cyan-200"
+                      className="touch-target inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10223B] border border-sky-400/20 text-xs text-cyan-200"
                     >
-                      <Bot className="h-3.5 w-3.5" />
+                      <Bot className="h-3.5 w-3.5" aria-hidden="true" />
                       Re-run Agents
                     </button>
                     {!active.isDemoData && (
@@ -151,9 +151,9 @@ export function SavedAssessmentsView({
                         type="button"
                         onClick={() => onDeleteSaved(active.id)}
                         aria-label={`Delete saved assessment ${active.title}`}
-                        className="p-1.5 rounded-lg bg-red-500/10 border border-red-400/30 text-red-300 hover:bg-red-500/20"
+                        className="touch-target p-1.5 rounded-lg bg-red-500/10 border border-red-400/30 text-red-300 hover:bg-red-500/20"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>

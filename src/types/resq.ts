@@ -281,3 +281,38 @@ export interface AppNotification {
   read: boolean;
   targetModule: ModuleId;
 }
+
+export type Detection = DetectionBox;
+export type Facility = MapInfrastructureAsset;
+export type Zone = FloodZonePolygon;
+export type AgentResult = AgentStepOutput;
+
+export interface Team {
+  id: string;
+  name: string;
+  taluk: string;
+  status: "Standby" | "Dispatched" | "Engaged";
+  lat: number;
+  lng: number;
+  personnelCount: number;
+  specialty: string;
+  isDemoData: boolean;
+}
+
+export interface DeliverableItem {
+  id: string;
+  requirement: string;
+  featureMapping: string;
+  evidenceModule: ModuleId;
+  status: "Implemented" | "Simulated (Demo)";
+  details: string;
+}
+
+export interface EdgePipelineStage {
+  id: "capture" | "decode" | "yolo" | "georef" | "output";
+  label: string;
+  hardwareBlock: string;
+  latencyMs: number;
+  detail: string;
+}
+

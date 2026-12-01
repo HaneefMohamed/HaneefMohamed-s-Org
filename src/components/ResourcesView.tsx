@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { CUDDALORE_HUBS } from "../data/cuddaloreSeed";
 import { RescueMission, RescueResource, ResourceCategory } from "../types/resq";
+import { sanitizeTextInput } from "../utils/security";
 
 interface ResourcesViewProps {
   resources: RescueResource[];
@@ -33,17 +34,19 @@ export function ResourcesView({
   const [totalQty, setTotalQty] = useState("4");
   const [unit, setUnit] = useState("units");
   const [location, setLocation] = useState(CUDDALORE_HUBS[0].name);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    const safeName = sanitizeTextInput(name, 120);
+    if (!safeName) return;
     const newRes: RescueResource = {
       id: `res-${Date.now()}`,
-      name: name.trim(),
+      name: safeName,
       category,
-      totalQuantity: Math.max(1, Number(totalQty) || 1),
+      totalQuantity: Math.min(10000, Math.max(1, Math.round(Number(totalQty) || 1))),
       deployedQuantity: 0,
-      unit: unit.trim() || "units",
+      unit: sanitizeTextInput(unit, 32) || "units",
       location,
       status: "Available",
       isDemoData: false,
@@ -51,6 +54,7 @@ export function ResourcesView({
     onAddResource(newRes);
     setName("");
     setShowAdd(false);
+    setStatusMessage(`Added resource pool "${newRes.name}" (${newRes.totalQuantity} ${newRes.unit}).`);
   };
 
   const adjustDeployed = (res: RescueResource, delta: number) => {
@@ -66,6 +70,9 @@ export function ResourcesView({
       deployedQuantity: nextDeployed,
       status,
     });
+    setStatusMessage(
+      `${delta > 0 ? "Deployed" : "Recalled"} 1 unit of ${res.name} (${nextDeployed}/${res.totalQuantity} deployed).`
+    );
   };
 
   const assignMission = (res: RescueResource, missionId: string) => {
@@ -73,6 +80,9 @@ export function ResourcesView({
       ...res,
       assignedMissionId: missionId || undefined,
     });
+    setStatusMessage(
+      missionId ? `Assigned ${res.name} to selected rescue mission.` : `Cleared mission assignment for ${res.name}.`
+    );
   };
 
   return (
@@ -87,13 +97,24 @@ export function ResourcesView({
 
         <button
           type="button"
+          aria-expanded={showAdd}
           onClick={() => setShowAdd((p) => !p)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs"
+          className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4" aria-hidden="true" />
           {showAdd ? "Cancel" : "Add Resource Pool"}
         </button>
       </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-emerald-500/10 border border-emerald-400/35 rounded-xl px-4 py-2.5 text-xs text-emerald-200"
+        >
+          {statusMessage}
+        </div>
+      )}
 
       {showAdd && (
         <form
@@ -240,7 +261,8 @@ export function ResourcesView({
                           type="button"
                           onClick={() => adjustDeployed(res, -1)}
                           disabled={res.deployedQuantity <= 0}
-                          className="px-2 py-1 rounded bg-[#10223B] border border-sky-400/20 text-slate-200 hover:bg-[#163052] disabled:opacity-40"
+                          aria-label={`Recall 1 unit of ${res.name}`}
+                          className="touch-target px-2 py-1 rounded bg-[#10223B] border border-sky-400/20 text-slate-200 hover:bg-[#163052] disabled:opacity-40"
                         >
                           Recall 1
                         </button>
@@ -248,7 +270,8 @@ export function ResourcesView({
                           type="button"
                           onClick={() => adjustDeployed(res, 1)}
                           disabled={remaining <= 0}
-                          className="px-2 py-1 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
+                          aria-label={`Deploy 1 unit of ${res.name}`}
+                          className="touch-target px-2 py-1 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
                         >
                           Deploy 1
                         </button>
